@@ -1,10 +1,11 @@
 import {
   BILL_KEYS, COST_KEYS, DEFAULT_TUNING, applyTuning, configVersion, DAY, DEPOSIT, EXP_PER_CENTS, FEATURES, HOUR, MANUAL_SERVE_MS, MANUAL_SHELVE_MS, MAX_BIZ_LEVEL,
   OPENING_STOCK_H, PERIOD, PRESENCE_MS, PROFIT_MAX_PERMILLE, PROFIT_PERMILLE, QUESTS, ROLES, SLOTS, START_CASH, STAR_LEVEL, TRAIN_H,
-  UPGRADE_CANCEL_REFUND, branchCost, branchMs, customersCap, depotCap, districtOf, hireCost, leadMs, levelFromExp, manualBatch,
+  UPGRADE_CANCEL_REFUND, branchCost, branchMs, customersCap, depotCap, hireCost, leadMs, levelFromExp, manualBatch,
   maxBusinesses, productCost, queueCap, revenueCap, sectorOf, shelfCap, titleOf, trainCost, upgradeInfo,
   type CostKey, type QuestCfg, type Role, type Tuning,
 } from './config.ts';
+import { cityLock, cityOf, districtOf, placeCoefs, sectorAllowed } from './geo.ts';
 import { addStaff, applyEvents, demandRate, emptyResult, offlineCapMs, rentRate, serveRate, simulate, totalHeads, wageRate } from './sim.ts';
 import { GameError, type Aggregate, type Business, type DayStat, type Player } from './types.ts';
 
@@ -66,16 +67,19 @@ export function post(g: Aggregate, now: number, id: string, reason: string, sour
 /* ---------------- Oyuncu ---------------- */
 export const expOf = (p: Player) => Math.max(0, p.bonusExp + (p.adminExp ?? 0) + Math.floor(p.salesTotal / EXP_PER_CENTS));
 export const playerLevel = (p: Player) => levelFromExp(expOf(p)).level;
+export const countryIdOf = (p: Player) => p.countryId ?? cityOf(p.cityId)?.country ?? 'tr'; // eski deneme kayıtlarında ülke yok
+export const featureLevel = (id: string) => FEATURES.find((f) => f.id === id)?.level ?? 1;
+export const lockOf = (c: Parameters<typeof cityLock>[0], p: { cityId: string; countryId: string }, level: number) => cityLock(c, p, level, { branch: featureLevel('branch_city'), abroad: featureLevel('abroad') });
 export function requireFeature(p: Player, id: string) {
   const f = FEATURES.find((x) => x.id === id);
   if (!f) throw new GameError('NOT_FOUND', 404);
-  if (playerLevel(p) < f.level) throw new GameError('LEVEL_LOCKED', 403, { level: f.level, feature: f.name });
-  if (!f.ready) throw new GameError('NOT_AVAILABLE', 501, { feature: f.name });
+  if (playerLevel(p) < f.level) throw new GameError('LEVEL_LOCKED', 403, { level: f.level, feature: f.name, key: `feature.${id}` });
+  if (!f.ready) throw new GameError('NOT_AVAILABLE', 501, { feature: f.name, key: `feature.${id}` });
 }
 
 export function newAggregate(id: string, name: string, company: string, logo: number, cityId: string, now: number, newId: NewId): Aggregate {
   const g: Aggregate = {
-    player: { id, name, company, logo, cityId, createdAt: now, lastSeen: now, salesTotal: 0, bonusExp: 0, adminExp: 0, playMs: 0, served: 0, shelved: 0, ordered: 0, hired: 0, upgraded: 0, claimed: [] },
+    player: { id, name, company, logo, cityId, countryId: cityOf(cityId)?.country ?? 'tr', createdAt: now, lastSeen: now, salesTotal: 0, bonusExp: 0, adminExp: 0, playMs: 0, served: 0, shelved: 0, ordered: 0, hired: 0, upgraded: 0, claimed: [] },
     businesses: [], job: null, accounts: {}, newTx: [], dayDelta: [],
   };
   post(g, now, newId(), 'baslangic_sermayesi', 'sistem', null, [['sys:hibe', -START_CASH], [acc.usd(id), START_CASH]]);
@@ -250,9 +254,12 @@ export const ACTIONS: Record<string, Action> = {
     if (n >= maxBusinesses(playerLevel(p))) throw new GameError('BUSINESS_LIMIT', 403);
     let s, loc;
     try { s = sectorOf(String(a.sector)); loc = districtOf(String(a.districtId)); } catch { throw new GameError('INVALID_INPUT', 400); }
-    if (!s.active) throw new GameError('NOT_AVAILABLE', 403, { feature: s.name });
-    if (playerLevel(p) < s.minLevel) throw new GameError('LEVEL_LOCKED', 403, { level: s.minLevel, feature: s.name });
-    if (!loc.city.active) throw new GameError('CITY_CLOSED', 403);
+    if (!s.active) throw new GameError('NOT_AVAILABLE', 403, { feature: s.name, key: `sector.${s.id}` });
+    if (playerLevel(p) < s.minLevel) throw new GameError('LEVEL_LOCKED', 403, { level: s.minLevel, feature: s.name, key: `sector.${s.id}` });
+    const lock = lockOf(loc.city, { cityId: p.cityId, countryId: countryIdOf(p) }, playerLevel(p));
+    if (lock?.code === 'closed') throw new GameError('CITY_CLOSED', 403);
+    if (lock) throw new GameError('LEVEL_LOCKED', 403, lock.code === 'country' ? { level: lock.level, feature: loc.city.name, city: loc.city.id } : { level: lock.level, feature: loc.city.name, key: `feature.${lock.code}` });
+    if (!sectorAllowed(loc.city, s.id)) throw new GameError('SECTOR_NOT_HERE', 403);
     const name = text(a.name, 2, 24);
     const total = branchCost(s, n);
     const id = newId();
@@ -266,10 +273,11 @@ export const ACTIONS: Record<string, Action> = {
     post(g, now, newId(), 'isletme_kurulus', 'yatirim', id, [
       [acc.usd(p.id), -total], [acc.deposit(id), DEPOSIT], ['sys:tedarikci', stockCost], ['sys:kurulus', total - DEPOSIT - stockCost],
     ]);
+    const co = placeCoefs(loc.city, loc.district, s.id);
     g.businesses.push({
       id, name, sector: s.id, districtId: loc.district.id, level: 1, createdAt: now, opensAt,
       upgradeTo: null, upgradeStartAt: null, upgradeEndAt: null, upgradeCost: 0, simAt: now,
-      rentCoef: loc.district.rent, demandCoef: loc.district.demand,
+      rentCoef: co.rent, demandCoef: co.demand, leadCoef: co.lead, cityId: loc.city.id,
       queue: 8, satisfaction: 3.5, service: 0.8, demandLevel: n === 0 ? 2.2 : 0.8, serveCarry: 0, shelveCarry: 0, rentRem: 0, wageRem: 0,
       cumRevenue: 0, invested: total - DEPOSIT - stockCost, autoOrder: true, rentDueAt: opensAt + PERIOD, wageDueAt: opensAt + PERIOD,
       staff: [], trainings: [], stock, orders: [],
@@ -338,7 +346,7 @@ export const ACTIONS: Record<string, Action> = {
       if (qty > room) throw new GameError('DEPOT_FULL', 409, { room: Math.max(0, room) });
       const cost = qty * productCost(s, x);
       total += cost;
-      fresh.push({ id: newId(), product: x.id, qty, cost, arriveAt: now + leadMs(b.level) });
+      fresh.push({ id: newId(), product: x.id, qty, cost, arriveAt: now + leadMs(b.level, b.leadCoef) });
     }
     const fromReserve = Math.min(total, bal(g, acc.reserve(b.id, 'urun')));
     post(g, now, newId(), 'urun_alimi', 'normal_oyun', b.id, [
@@ -358,7 +366,7 @@ export const ACTIONS: Record<string, Action> = {
     const b = openBiz(g, String(a.businessId), now);
     notInArrears(g, b);
     const role = roleOf(a.role), stars = int(a.stars, 1, 5), count = int(a.count, 1, 500);
-    if (playerLevel(g.player) < STAR_LEVEL[stars]) throw new GameError('LEVEL_LOCKED', 403, { level: STAR_LEVEL[stars], feature: `${stars} yıldızlı personel` });
+    if (playerLevel(g.player) < STAR_LEVEL[stars]) throw new GameError('LEVEL_LOCKED', 403, { level: STAR_LEVEL[stars], feature: `${stars} yıldızlı personel`, key: 'err.starStaff', n: stars });
     if (totalHeads(b) + count > SLOTS[b.level - 1]) throw new GameError('NO_SLOT', 409);
     const cost = hireCost(sectorOf(b.sector), b.level, role, stars) * count;
     post(g, now, newId(), 'ise_alim', 'yatirim', b.id, [[acc.usd(g.player.id), -cost], ['sys:ik', cost]]);
@@ -396,7 +404,7 @@ export const ACTIONS: Record<string, Action> = {
     if (b.upgradeEndAt !== null) throw new GameError('UPGRADE_RUNNING', 409);
     if (b.level >= MAX_BIZ_LEVEL) throw new GameError('MAX_LEVEL', 409);
     const u = upgradeInfo(sectorOf(b.sector), b.level)!;
-    if (playerLevel(g.player) < u.playerLevel) throw new GameError('LEVEL_LOCKED', 403, { level: u.playerLevel, feature: 'Bu geliştirme' });
+    if (playerLevel(g.player) < u.playerLevel) throw new GameError('LEVEL_LOCKED', 403, { level: u.playerLevel, feature: 'Bu geliştirme', key: 'err.thisUpgrade' });
     post(g, now, newId(), 'gelistirme', 'yatirim', b.id, [[acc.usd(g.player.id), -u.cost], ['sys:insaat', u.cost]]);
     b.upgradeTo = u.to; b.upgradeStartAt = now; b.upgradeEndAt = now + u.ms; b.upgradeCost = u.cost;
   },
@@ -463,7 +471,7 @@ export function view(g: Aggregate, now: number, live = true) {
   return {
     serverNow: now, config: release.version,
     player: {
-      id: p.id, name: p.name, company: p.company, logo: p.logo, cityId: p.cityId, createdAt: p.createdAt,
+      id: p.id, name: p.name, company: p.company, logo: p.logo, cityId: p.cityId, countryId: countryIdOf(p), createdAt: p.createdAt,
       level: exp.level, expInto: exp.into, expNeed: exp.need, title, badge, salesTotal: p.salesTotal,
       netWorth: bal(g, acc.usd(p.id)) + g.businesses.reduce((a, b) => a + businessWorth(g, b), 0),
       maxBusinesses: maxBusinesses(exp.level),
@@ -475,7 +483,7 @@ export function view(g: Aggregate, now: number, live = true) {
       const s = sectorOf(b.sector);
       const reserves = Object.fromEntries(COST_KEYS.map((k) => [k, bal(g, acc.reserve(b.id, k))])) as Record<CostKey, number>;
       return {
-        id: b.id, name: b.name, sector: b.sector, districtId: b.districtId, level: b.level, opensAt: b.opensAt,
+        id: b.id, name: b.name, sector: b.sector, districtId: b.districtId, cityId: b.cityId ?? districtOf(b.districtId).city.id, leadMs: leadMs(b.level, b.leadCoef), level: b.level, opensAt: b.opensAt,
         upgrade: b.upgradeEndAt === null ? null : { to: b.upgradeTo!, startAt: b.upgradeStartAt!, endAt: b.upgradeEndAt, cost: b.upgradeCost },
         queue: b.queue, queueCap: queueCap(s, b.level), satisfaction: b.satisfaction, demandRate: demandRate(b), serveRate: serveRate(b),
         rentRate: rentRate(b), wageRate: wageRate(b), revenueCap: Math.round(revenueCap(s, b.level)), rentCoef: b.rentCoef,

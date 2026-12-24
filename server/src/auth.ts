@@ -29,18 +29,18 @@ export class Auth {
     await this.pool.query('INSERT INTO session VALUES ($1,$2,$3,$4)', [hashToken(token), userId, now, now + TTL]);
     return { token };
   }
-  async register(username: string, password: string) {
+  async register(username: string, password: string, lang: string | null = null) {
     const hash = await hashPassword(password);
     const id = randomUUID();
-    const r = await this.pool.query('INSERT INTO app_user VALUES ($1,$2,$3,$4,$5) ON CONFLICT (username_key) DO NOTHING', [id, username, username.toLowerCase(), hash, this.now()]);
+    const r = await this.pool.query('INSERT INTO app_user(id,username,username_key,password_hash,created_at,lang) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (username_key) DO NOTHING', [id, username, username.toLowerCase(), hash, this.now(), lang]);
     if (!r.rowCount) throw new GameError('USERNAME_TAKEN', 409);
-    return { ...(await this.issue(id)), userId: id };
+    return { ...(await this.issue(id)), userId: id, lang };
   }
   async login(username: string, password: string) {
-    const u = (await this.pool.query('SELECT id, password_hash, disabled_at FROM app_user WHERE username_key=$1', [username.toLowerCase()])).rows[0];
+    const u = (await this.pool.query('SELECT id, password_hash, disabled_at, lang FROM app_user WHERE username_key=$1', [username.toLowerCase()])).rows[0];
     const ok = await verify(password, u?.password_hash ?? DUMMY); // kullanıcı yoksa da aynı süre
     if (!u || !ok || u.disabled_at) throw new GameError('BAD_LOGIN', 401);
-    return { ...(await this.issue(u.id)), userId: u.id as string };
+    return { ...(await this.issue(u.id)), userId: u.id as string, lang: u.lang as string | null };
   }
   async userOf(token: string | undefined): Promise<{ id: string; bans: Ban[] }> {
     if (!token || token.length > 100) throw new GameError('UNAUTHORIZED', 401);

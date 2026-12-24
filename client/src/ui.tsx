@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, Star, X } from 'lucide-react';
 import { LOGOS, sectorOf, tierOf } from '@ps/game';
 import { useGame, useTick, type Biz } from './ctx.tsx';
-import { dur } from './fmt.ts';
+import { dur, num } from './fmt.ts';
+import { t } from './i18n.ts';
 
 /** Tek dosyalık deneme sürümünde görseller sayfaya gömülüdür. */
 const EMBED = (globalThis as { __PS_ASSETS?: Record<string, string> }).__PS_ASSETS;
@@ -13,7 +14,7 @@ export const Img = ({ id, alt = '', size, className }: { id: string; alt?: strin
 export const bizArt = (sector: string, level: number) => { const k = tierOf(level), art = sectorOf(sector).art; return k >= 4 || art === 'chain' ? `b0${k + 1}` : art; };
 
 export function Stars({ n, size = 14 }: { n: number; size?: number }) {
-  return <span className="stars" role="img" aria-label={`5 üzerinden ${n.toFixed(1).replace('.', ',')} yıldız`}>
+  return <span className="stars" role="img" aria-label={t('c.stars', { n: num(n, 1) })}>
     {[1, 2, 3, 4, 5].map((i) => <Star key={i} size={size} className={n >= i - 0.25 ? 'on' : ''} />)}
   </span>;
 }
@@ -28,27 +29,27 @@ export const Row = ({ k, v, tone, sub }: { k: ReactNode; v: ReactNode; tone?: st
 );
 export function Stepper({ v, set, min = 1, max, label }: { v: number; set: (n: number) => void; min?: number; max: number; label: string }) {
   return <div className="stepper" role="group" aria-label={label}>
-    <button type="button" onClick={() => set(Math.max(min, v - 1))} disabled={v <= min} aria-label="Azalt">−</button><b>{v}</b>
-    <button type="button" onClick={() => set(Math.min(max, v + 1))} disabled={v >= max} aria-label="Artır">+</button>
-    {max > 5 && <button type="button" className="max" onClick={() => set(max)}>En çok</button>}
+    <button type="button" onClick={() => set(Math.max(min, v - 1))} disabled={v <= min} aria-label={t('c.less')}>−</button><b>{v}</b>
+    <button type="button" onClick={() => set(Math.min(max, v + 1))} disabled={v >= max} aria-label={t('c.more')}>+</button>
+    {max > 5 && <button type="button" className="max" onClick={() => set(max)}>{t('c.max')}</button>}
   </div>;
 }
 export function Page({ title, children, back }: { title: string; children: ReactNode; back?: boolean }) {
   const g = useGame();
-  return <section className="page"><header className="ph">{back && <button type="button" className="ic" onClick={g.back} aria-label="Geri"><ChevronLeft /></button>}<h1>{title}</h1></header>{children}</section>;
+  return <section className="page"><header className="ph">{back && <button type="button" className="ic" onClick={g.back} aria-label={t('c.back')}><ChevronLeft className="flip" /></button>}<h1>{title}</h1></header>{children}</section>;
 }
-export function Sheet({ children, close, label }: { children: ReactNode; close: () => void; label: string }) {
+export function Sheet({ children, close, label, full }: { children: ReactNode; close: () => void; label: string; full?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
-  return <dialog ref={ref} aria-label={label} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current) close(); }}>
-    <div className="sheet"><button type="button" className="ic x" onClick={close} aria-label="Kapat"><X /></button>{children}</div>
+  return <dialog ref={ref} aria-label={label} className={full ? 'full' : undefined} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current) close(); }}>
+    {full ? <div className="fullin">{children}</div> : <div className="sheet"><button type="button" className="ic x" onClick={close} aria-label={t('c.close')}><X /></button>{children}</div>}
   </dialog>;
 }
 /** Harcama ve geri alınamaz işlemlerde ikinci adım. */
 export function Confirm({ title, children, yes, act, body, done, kind = 'go', disabled, why }: { title: string; children?: ReactNode; yes: string; act: string; body: object; done?: string; kind?: 'go' | 'bad' | 'gold'; disabled?: boolean; why?: string }) {
   const g = useGame();
   return <><h2>{title}</h2>{children}
-    <div className="acts"><Btn kind="plain" onClick={() => g.sheet(null)}>Vazgeç</Btn><Btn kind={kind} disabled={disabled} busy={!!g.busy} onClick={async () => { if (await g.act(act, body, done)) g.sheet(null); }}>{yes}</Btn></div>
+    <div className="acts"><Btn kind="plain" onClick={() => g.sheet(null)}>{t('c.cancel')}</Btn><Btn kind={kind} disabled={disabled} busy={!!g.busy} onClick={async () => { if (await g.act(act, body, done)) g.sheet(null); }}>{yes}</Btn></div>
     {disabled && why && <p className="why">{why}</p>}</>;
 }
 export function Countdown({ end }: { end: number }) { useTick(); const g = useGame(); return <>{dur(end - g.now())}</>; }
@@ -69,5 +70,5 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
 /** Şirket logosu: kayıtta 0 tabanlı sıra, görselde l01–l20. */
 export const Logo = ({ n, size = 44 }: { n: number; size?: number }) => {
   const i = n >= 0 && n < LOGOS.length ? n : 0;
-  return <Img id={`l${String(i + 1).padStart(2, '0')}`} size={size} alt={`Şirket logosu: ${LOGOS[i]}`} className="logo" />;
+  return <Img id={`l${String(i + 1).padStart(2, '0')}`} size={size} alt={t('co.logoN', { n: i + 1 })} className="logo" />;
 };

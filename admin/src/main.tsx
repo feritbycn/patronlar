@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import qrcode from 'qrcode-generator';
-import { Activity, ArrowLeftRight, BadgeCheck, Building2, ClipboardList, Gavel, Gift, LayoutDashboard, LogOut, Megaphone, Menu, Moon, PanelLeft, Server, ShieldAlert, SlidersHorizontal, Sun, ToggleRight, Trophy, UserCog, Users } from 'lucide-react';
+import { Activity, ArrowLeftRight, BadgeCheck, Building2, ClipboardList, Gavel, Gift, Globe, Handshake, Languages, LayoutDashboard, LogOut, Megaphone, Menu, Moon, PanelLeft, Server, ShieldAlert, SlidersHorizontal, Sun, ToggleRight, Trophy, UserCog, Users } from 'lucide-react';
 import '@fontsource-variable/archivo';
 import './admin.css';
 import { C, Modal, OpForm, call, setRules, type ApiError, type Me, type OpSpec } from './lib.tsx';
 import * as P from './pages.tsx';
+import * as W from './world.tsx';
 
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* yok */ } } };
 const NAV: [string, string, typeof Users, string, ('approvals' | 'appeals' | 'risks')?][] = [
   ['pano', 'Kontrol paneli', LayoutDashboard, 'dashboard.view'], ['oyuncular', 'Oyuncular', Users, 'player.view'], ['isletmeler', 'İşletmeler', Building2, 'business.view'], ['hareketler', 'Ekonomi hareketleri', ArrowLeftRight, 'player.view'], ['siralama', 'Sıralamalar', Trophy, 'ranking.view'],
   ['cezalar', 'Cezalar ve itirazlar', Gavel, 'sanction.edit', 'appeals'], ['risk', 'Risk merkezi', ShieldAlert, 'risk.view', 'risks'], ['onaylar', 'Onay bekleyenler', BadgeCheck, 'approval.decide', 'approvals'],
-  ['ekonomi', 'Ekonomi', SlidersHorizontal, 'economy.view'], ['kodlar', 'Ödül kodları', Gift, 'promo.view'], ['duyurular', 'Duyurular', Megaphone, 'notice.view'],
+  ['ekonomi', 'Ekonomi', SlidersHorizontal, 'economy.view'], ['dunya', 'Ülkeler ve şehirler', Globe, 'geo.view'], ['diller', 'Dil yönetimi', Languages, 'lang.view'], ['sponsorlar', 'Sponsorlar', Handshake, 'sponsor.view'], ['kodlar', 'Ödül kodları', Gift, 'promo.view'], ['duyurular', 'Duyurular', Megaphone, 'notice.view'],
   ['gecmis', 'İşlem geçmişi', ClipboardList, 'audit.view'], ['yoneticiler', 'Yöneticiler', UserCog, 'admin.manage'], ['uygulama', 'Uygulama kontrolü', ToggleRight, 'system.view'], ['sunucu', 'Sunucu', Server, 'system.view'],
 ];
 
@@ -46,7 +47,7 @@ function App() {
   const can = (p: string) => me.perms.includes(p), go = (h: string) => { location.hash = h; setMob(false); };
   const nav = NAV.filter((n) => can(n[3])), [a, b = ''] = (hash || nav[0]?.[0] || '').split('/').map(decodeURIComponent);
   const okPage = a === 'oyuncu' ? can('player.view') : nav.some((n) => n[0] === a);
-  const page = !okPage ? <p className="empty">Bu sayfa yok veya yetkin yetmiyor.</p> : a === 'pano' ? <P.Dashboard /> : a === 'oyuncular' ? <P.Players key={b} f={b === 'ara' ? '' : b} /> : a === 'oyuncu' ? <P.Player key={b} id={b} /> : a === 'isletmeler' ? <P.Businesses key={b} f={b} /> : a === 'hareketler' ? <P.Ledger /> : a === 'siralama' ? <P.Rankings /> : a === 'cezalar' ? <P.Sanctions /> : a === 'risk' ? <P.Risks /> : a === 'onaylar' ? <P.Approvals /> : a === 'ekonomi' ? <P.Economy /> : a === 'kodlar' ? <P.Promos /> : a === 'duyurular' ? <P.Notices /> : a === 'gecmis' ? <P.Audit /> : a === 'yoneticiler' ? <P.Admins /> : a === 'uygulama' ? <P.AppControl /> : <P.System />;
+  const page = !okPage ? <p className="empty">Bu sayfa yok veya yetkin yetmiyor.</p> : a === 'pano' ? <P.Dashboard /> : a === 'oyuncular' ? <P.Players key={b} f={b === 'ara' ? '' : b} /> : a === 'oyuncu' ? <P.Player key={b} id={b} /> : a === 'isletmeler' ? <P.Businesses key={b} f={b} /> : a === 'hareketler' ? <P.Ledger /> : a === 'siralama' ? <P.Rankings /> : a === 'cezalar' ? <P.Sanctions /> : a === 'risk' ? <P.Risks /> : a === 'onaylar' ? <P.Approvals /> : a === 'ekonomi' ? <P.Economy /> : a === 'dunya' ? <W.World /> : a === 'diller' ? <W.Languages /> : a === 'sponsorlar' ? <W.Sponsors /> : a === 'kodlar' ? <P.Promos /> : a === 'duyurular' ? <P.Notices /> : a === 'gecmis' ? <P.Audit /> : a === 'yoneticiler' ? <P.Admins /> : a === 'uygulama' ? <P.AppControl /> : <P.System />;
   return <C.Provider value={{ me, go, can, open: setOp, show: setModal, tick, bump: () => setTick((x) => x + 1), toast: (m, bad) => setMsg({ m, bad, k: Date.now() }) }}>
     <div className={`app ${side ? '' : 'mini'} ${mob ? 'mob' : ''}`}><aside className="no-print"><div className="brand"><img src="./assets/l01.webp" width="34" height="34" alt="" /><b>Yönetim</b></div><nav aria-label="Ana menü">{nav.map(([k, n, I, , bd]) => <button type="button" key={k} title={n} aria-current={a === k || (a === 'oyuncu' && k === 'oyuncular') ? 'page' : undefined} onClick={() => go(k)}><I size={19} /><span>{n}</span>{bd && me.badges[bd] > 0 && <em>{me.badges[bd]}</em>}</button>)}</nav></aside>{mob && <button type="button" className="veil" aria-label="Menüyü kapat" onClick={() => setMob(false)} />}
       <div className="main"><header className="topb no-print"><button type="button" className="ic only-m" aria-label="Menü" onClick={() => setMob(true)}><Menu size={20} /></button><button type="button" className="ic only-d" aria-label={side ? 'Menüyü küçült' : 'Menüyü aç'} onClick={() => { setSide(!side); store.set('ps.side', side ? '0' : '1'); }}><PanelLeft size={20} /></button>
@@ -54,7 +55,7 @@ function App() {
           {can('player.view') && <form className="find" onSubmit={async (e) => { e.preventDefault(); if (!find.trim()) return; try { const r = await call('GET', `/list/players?size=8&q=${encodeURIComponent(find)}`); if (r.rows.length === 1) go('oyuncu/' + r.rows[0].id); else setModal(<><h2>{r.total ? `${r.total} oyuncu bulundu` : 'Oyuncu bulunamadı'}</h2><div className="found">{r.rows.map((x: any) => <button type="button" key={x.id} className="btn" onClick={() => { setModal(null); go('oyuncu/' + x.id); }}>{x.company}, @{x.username}</button>)}</div></>); setFind(''); } catch (x) { setMsg({ m: (x as Error).message, bad: true, k: Date.now() }); } }}><input aria-label="Oyuncu bul" placeholder="Oyuncu bul" value={find} onChange={(e) => setFind(e.target.value)} /></form>}
           <span className="sp" /><span className="meb"><b>{me.name}</b><small>{me.roleName}</small></span><button type="button" className="ic" aria-label={theme === 'dark' ? 'Açık tema' : 'Koyu tema'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>{theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}</button><button type="button" className="ic" aria-label="Çıkış yap" onClick={async () => { await call('POST', '/logout').catch(() => {}); setMe(null); }}><LogOut size={19} /></button></header>
         <main>{page}</main></div></div>
-    {modal && <Modal close={() => setModal(null)}>{modal}</Modal>}{op && <Modal close={() => setOp(null)}><OpForm s={op} close={() => setOp(null)} /></Modal>}
+    {modal && <Modal wide={['dunya', 'sponsorlar'].includes(a)} close={() => setModal(null)}>{modal}</Modal>}{op && <Modal close={() => setOp(null)}><OpForm s={op} close={() => setOp(null)} /></Modal>}
     {msg && <button type="button" key={msg.k} className={`toast ${msg.bad ? 'b' : ''}`} role={msg.bad ? 'alert' : 'status'} popover="manual" ref={(e) => e?.showPopover?.()} onClick={() => setMsg(null)}><Activity size={16} aria-hidden="true" /> {msg.m}</button>}
   </C.Provider>;
 }

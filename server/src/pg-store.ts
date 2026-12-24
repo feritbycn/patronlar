@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { GameError, dayOf, view, type Aggregate, type Business, type DayStat, type LedgerTx, type Player, type Store } from '@ps/game';
+import { GameError, dayOf, districtOf, view, type Aggregate, type Business, type DayStat, type LedgerTx, type Player, type Store } from '@ps/game';
 
 const num = (v: unknown) => {
   const n = Number(v);
@@ -11,7 +11,7 @@ const orNull = (v: unknown) => (v === null ? null : num(v));
 /** [sütun, alan] eşlemesi: kayıt ve okuma tek listeden üretilir. */
 const BIZ: [string, keyof Business][] = [
   ['level', 'level'], ['opens_at', 'opensAt'], ['upgrade_to', 'upgradeTo'], ['upgrade_start_at', 'upgradeStartAt'], ['upgrade_end_at', 'upgradeEndAt'],
-  ['upgrade_cost', 'upgradeCost'], ['sim_at', 'simAt'], ['rent_coef', 'rentCoef'], ['demand_coef', 'demandCoef'], ['queue', 'queue'],
+  ['upgrade_cost', 'upgradeCost'], ['sim_at', 'simAt'], ['rent_coef', 'rentCoef'], ['demand_coef', 'demandCoef'], ['lead_coef', 'leadCoef'], ['queue', 'queue'],
   ['satisfaction', 'satisfaction'], ['service', 'service'], ['demand_level', 'demandLevel'], ['serve_carry', 'serveCarry'], ['shelve_carry', 'shelveCarry'],
   ['rent_rem', 'rentRem'], ['wage_rem', 'wageRem'], ['cum_revenue', 'cumRevenue'], ['invested', 'invested'], ['created_at', 'createdAt'],
   ['rent_due_at', 'rentDueAt'], ['wage_due_at', 'wageDueAt'],
@@ -37,13 +37,13 @@ export async function loadPlayer(c: pg.PoolClient, id: string): Promise<Aggregat
   const claims = await q('SELECT quest_id FROM quest_claim WHERE player_id=$1');
   return {
     player: {
-      id: pr.id, name: pr.name, company: pr.company, logo: pr.logo, cityId: pr.city_id, createdAt: num(pr.created_at),
+      id: pr.id, name: pr.name, company: pr.company, logo: pr.logo, cityId: pr.city_id, countryId: pr.country_id, createdAt: num(pr.created_at),
       ...(Object.fromEntries(COUNTERS.map(([k, f]) => [f, num(pr[k])])) as Pick<Player, 'lastSeen' | 'salesTotal' | 'bonusExp' | 'served' | 'shelved' | 'ordered' | 'hired' | 'upgraded' | 'adminExp' | 'playMs'>),
       claimed: claims.map((r) => r.quest_id),
     },
     businesses: bizRows.map((r) => ({
       ...Object.fromEntries(BIZ.map(([k, f]) => [f, orNull(r[k])])),
-      id: r.id, name: r.name, sector: r.sector, districtId: r.district_id, autoOrder: r.auto_order,
+      id: r.id, name: r.name, sector: r.sector, districtId: r.district_id, cityId: r.city_id, autoOrder: r.auto_order,
       staff: staff.filter((x) => x.business_id === r.id).map((x) => ({ role: x.role, stars: x.stars, count: x.count })),
       trainings: tr.filter((x) => x.business_id === r.id).map((x) => ({ id: x.id, role: x.role, toStars: x.to_stars, count: x.count, endAt: num(x.end_at) })),
       stock: stock.filter((x) => x.business_id === r.id).map((x) => ({ product: x.product, shelf: num(x.shelf), depot: num(x.depot), carry: x.carry })),
@@ -71,8 +71,8 @@ export async function savePlayer(c: pg.PoolClient, g: Aggregate, before: Aggrega
     if (old) await c.query(`UPDATE business SET auto_order=$2,${BIZ.map(([k], i) => `${k}=$${i + 3}`).join(',')} WHERE id=$1`, [b.id, b.autoOrder, ...vals]);
     else
       await c.query(
-        `INSERT INTO business(id,player_id,name,sector,district_id,auto_order,${BIZ.map(([k]) => k).join(',')}) VALUES (${Array.from({ length: 6 + BIZ.length }, (_, i) => '$' + (i + 1)).join(',')})`,
-        [b.id, id, b.name, b.sector, b.districtId, b.autoOrder, ...vals],
+        `INSERT INTO business(id,player_id,name,sector,district_id,city_id,auto_order,${BIZ.map(([k]) => k).join(',')}) VALUES (${Array.from({ length: 7 + BIZ.length }, (_, i) => '$' + (i + 1)).join(',')})`,
+        [b.id, id, b.name, b.sector, b.districtId, b.cityId ?? districtOf(b.districtId).city.id, b.autoOrder, ...vals],
       );
     const changed = (k: 'staff' | 'trainings' | 'stock' | 'orders') => !old || JSON.stringify(old[k]) !== JSON.stringify(b[k]);
     if (changed('staff')) {
@@ -131,7 +131,7 @@ export class PgStore implements Store {
     const p = g.player;
     await this.tx(async (c) => {
       try {
-        await c.query('INSERT INTO player(id,name,company,company_key,logo,city_id,created_at,last_seen) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)', [p.id, p.name, p.company, p.company.toLocaleLowerCase('tr'), p.logo, p.cityId, p.createdAt, p.lastSeen]);
+        await c.query('INSERT INTO player(id,name,company,company_key,logo,city_id,created_at,last_seen,country_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [p.id, p.name, p.company, p.company.toLocaleLowerCase('tr'), p.logo, p.cityId, p.createdAt, p.lastSeen, p.countryId]);
       } catch (e) {
         const x = e as { code?: string; constraint?: string };
         if (x.code === '23505') throw new GameError(x.constraint === 'player_company_key_key' ? 'COMPANY_TAKEN' : 'COMPANY_EXISTS', 409);

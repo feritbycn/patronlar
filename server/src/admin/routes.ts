@@ -9,33 +9,39 @@ import * as G from '@ps/game';
 import { DEFAULT_SETTINGS, SWITCHES, type Live } from '../live.ts';
 import { loadPlayer } from '../pg-store.ts';
 import { AdminAuth, PERMS, ROLES, isTestEnv, type Admin } from './core.ts';
-import { OPS, diff, levelWarnings, type Ctx, type P } from './ops.ts';
+import { OPS as BASE_OPS, diff, levelWarnings, type Ctx, type P } from './ops.ts';
+import { WORLD, geoInfo, langInfo, langTexts } from './world.ts';
 import { RULES, scanRisks } from './risk.ts';
 import { toCsv, toXlsx, type Cell, type Col } from './xlsx.ts';
 
 const { GameError, DAY, dayOf } = G;
+const OPS = { ...BASE_OPS, ...WORLD };
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /* ---------- Liste tanımları: arayüz, sıralama ve dışa aktarma aynı kaynağı kullanır ---------- */
-interface List { perm: string; name: string; from: string; id: string; cols: (Col & { sql: string })[]; search: string[]; filters?: Record<string, [string, string]>; date?: string; sort: string }
+interface List { perm: string; name: string; from: string; id: string; cols: (Col & { sql: string })[]; search: string[]; filters?: Record<string, [string, string]>; /** Ülke süzgeci eklenir. */ byCountry?: boolean; date?: string; sort: string }
 /** Sorguda sunucu saatiyle değiştirilir; tüm sistem tek saat kullanır. */
 const SEEN = '__NOW__::bigint', TODAY = "(to_timestamp(__NOW__/1000.0) AT TIME ZONE 'UTC')";
-const at = (sql: string, t: number) => sql.replaceAll('__NOW__', String(Math.floor(t)));
+const quote = (s: string) => `'${s.replace(/'/g, "''")}'`;
+/** Şehir ve ülke adları panelden değişebildiği için sorgu anında yazılır. */
+const nameSql = (col: string, l: { id: string; name: string }[]) => `CASE ${col} ${l.map((c) => `WHEN ${quote(c.id)} THEN ${quote(c.name)}`).join(' ')} ELSE ${col} END`;
+const at = (sql: string, t: number) => sql.replaceAll('__NOW__', String(Math.floor(t))).replaceAll('__CITY__', () => nameSql('p.city_id', G.CITIES)).replaceAll('__BCITY__', () => nameSql('b.city_id', G.CITIES)).replaceAll('__COUNTRY__', () => nameSql('p.country_id', G.COUNTRIES));
+const countryFilters = (): Record<string, [string, string]> => Object.fromEntries(G.COUNTRIES.map((c) => ['k_' + c.id, [c.name, `p.country_id=${quote(c.id)}`]]));
 const ACTIVE = `(x.revoked_at IS NULL AND x.starts_at<=${SEEN} AND (x.ends_at IS NULL OR x.ends_at>${SEEN}))`;
 const bal = (k: string) => `COALESCE((SELECT balance FROM account WHERE id='p:'||p.id||':${k}'),0)`;
 const RISK = `LEAST(100,COALESCE((SELECT sum(score) FROM risk_event r WHERE r.player_id=p.id AND r.status<>'temiz' AND r.at>${SEEN}-2592000000),0))`;
-const cityName = `CASE p.city_id ${G.CITIES.map((c) => `WHEN '${c.id}' THEN '${c.name}'`).join(' ')} ELSE p.city_id END`;
+const cityName = '__CITY__';
 const col = (key: string, label: string, sql: string, type?: Col['type']) => ({ key, label, sql, type });
 export const LISTS: Record<string, List> = {
   players: {
-    perm: 'player.view', name: 'Oyuncular', from: 'player p JOIN app_user u ON u.id=p.id', id: 'p.id', search: ['p.id::text', 'u.username', 'p.company', 'p.name'], date: 'p.created_at', sort: 'last_seen',
+    perm: 'player.view', name: 'Oyuncular', from: 'player p JOIN app_user u ON u.id=p.id', id: 'p.id', byCountry: true, search: ['p.id::text', 'u.username', 'p.company', 'p.name'], date: 'p.created_at', sort: 'last_seen',
     filters: { online: ['Çevrimiçi', `p.last_seen>${SEEN}-120000`], bugun: ['Bugün aktif', `EXISTS (SELECT 1 FROM player_day d WHERE d.player_id=p.id AND d.day=${TODAY}::date)`], hafta: ['Son 7 gün aktif', `p.last_seen>${SEEN}-604800000`], pasif: ['30 gündür pasif', `p.last_seen<${SEEN}-2592000000`], yasakli: ['Yasaklı', `EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type='hesap' AND ${ACTIVE})`], cezali: ['Etkin cezası olan', `EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type<>'uyari' AND ${ACTIVE})`], supheli: ['Risk 30 ve üstü', `${RISK}>=30`] },
-    cols: [col('company', 'Şirket', 'p.company'), col('logo', 'Logo', 'p.logo'), col('username', 'Kullanıcı adı', 'u.username'), col('level', 'Seviye', 'p.level', 'int'), col('exp', 'Deneyim', 'GREATEST(0,p.bonus_exp+p.admin_exp+p.sales_total/500)', 'int'), col('usd', 'Kasa', bal('usd'), 'usd'), col('net_worth', 'Net servet', 'p.net_worth', 'usd'), col('gold', 'Altın', bal('gold'), 'int'), col('gem', 'Elmas', bal('gem'), 'int'), col('businesses', 'İşletme', '(SELECT count(*) FROM business b WHERE b.player_id=p.id)', 'int'), col('staff', 'Personel', '(SELECT COALESCE(sum(s.count),0) FROM staff_group s JOIN business b ON b.id=s.business_id WHERE b.player_id=p.id)', 'int'), col('city', 'Şehir', cityName), col('play_ms', 'Oyun süresi', 'p.play_ms', 'dur'), col('last_seen', 'Son aktif', 'p.last_seen', 'date'), col('created_at', 'Kayıt', 'p.created_at', 'date'), col('status', 'Durum', `CASE WHEN EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type='hesap' AND ${ACTIVE}) THEN 'Yasaklı' WHEN EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type<>'uyari' AND ${ACTIVE}) THEN 'Kısıtlı' WHEN p.last_seen>${SEEN}-120000 THEN 'Çevrimiçi' ELSE 'Çevrimdışı' END`), col('risk', 'Risk', RISK, 'int')],
+    cols: [col('company', 'Şirket', 'p.company'), col('logo', 'Logo', 'p.logo'), col('username', 'Kullanıcı adı', 'u.username'), col('level', 'Seviye', 'p.level', 'int'), col('exp', 'Deneyim', 'GREATEST(0,p.bonus_exp+p.admin_exp+p.sales_total/500)', 'int'), col('usd', 'Kasa', bal('usd'), 'usd'), col('net_worth', 'Net servet', 'p.net_worth', 'usd'), col('gold', 'Altın', bal('gold'), 'int'), col('gem', 'Elmas', bal('gem'), 'int'), col('businesses', 'İşletme', '(SELECT count(*) FROM business b WHERE b.player_id=p.id)', 'int'), col('staff', 'Personel', '(SELECT COALESCE(sum(s.count),0) FROM staff_group s JOIN business b ON b.id=s.business_id WHERE b.player_id=p.id)', 'int'), col('city', 'Şehir', cityName), col('country', 'Ülke', '__COUNTRY__'), col('lang', 'Dil', 'u.lang'), col('play_ms', 'Oyun süresi', 'p.play_ms', 'dur'), col('last_seen', 'Son aktif', 'p.last_seen', 'date'), col('created_at', 'Kayıt', 'p.created_at', 'date'), col('status', 'Durum', `CASE WHEN EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type='hesap' AND ${ACTIVE}) THEN 'Yasaklı' WHEN EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type<>'uyari' AND ${ACTIVE}) THEN 'Kısıtlı' WHEN p.last_seen>${SEEN}-120000 THEN 'Çevrimiçi' ELSE 'Çevrimdışı' END`), col('risk', 'Risk', RISK, 'int')],
   },
   businesses: {
     perm: 'business.view', name: 'İşletmeler', from: 'business b JOIN player p ON p.id=b.player_id', id: 'b.id', search: ['b.name', 'p.company', 'b.id::text'], date: 'b.created_at', sort: 'cum_revenue',
     filters: { insaat: ['Geliştirme sürüyor', 'b.upgrade_end_at IS NOT NULL'], takili: ['Süresi geçmiş geliştirme', `b.upgrade_end_at<${SEEN}`], acilis: ['Açılış bekliyor', `b.opens_at>${SEEN}`], ...Object.fromEntries(G.SECTORS.map((s) => ['s_' + s.id, [s.name, `b.sector='${s.id}'`]])) },
-    cols: [col('name', 'İşletme', 'b.name'), col('company', 'Sahibi', 'p.company'), col('sector', 'Sektör', 'b.sector'), col('district', 'Bölge', 'b.district_id'), col('level', 'Adım', 'b.level', 'int'), col('staff', 'Personel', '(SELECT COALESCE(sum(count),0) FROM staff_group s WHERE s.business_id=b.id)', 'int'), col('satisfaction', 'Memnuniyet', 'round(b.satisfaction::numeric,1)::float', 'int'), col('cum_revenue', 'Toplam ciro', 'b.cum_revenue', 'usd'), col('rev7', '7 günlük ciro', `COALESCE((SELECT sum(revenue) FROM business_day d WHERE d.business_id=b.id AND d.day>${TODAY}::date-7),0)`, 'usd'), col('upgrade_end_at', 'Geliştirme bitişi', 'b.upgrade_end_at', 'date'), col('created_at', 'Kuruluş', 'b.created_at', 'date'), col('player_id', 'Oyuncu ID', 'b.player_id')],
+    cols: [col('name', 'İşletme', 'b.name'), col('company', 'Sahibi', 'p.company'), col('sector', 'Sektör', 'b.sector'), col('city', 'Şehir', '__BCITY__'), col('district', 'Semt', 'b.district_id'), col('level', 'Adım', 'b.level', 'int'), col('staff', 'Personel', '(SELECT COALESCE(sum(count),0) FROM staff_group s WHERE s.business_id=b.id)', 'int'), col('satisfaction', 'Memnuniyet', 'round(b.satisfaction::numeric,1)::float', 'int'), col('cum_revenue', 'Toplam ciro', 'b.cum_revenue', 'usd'), col('rev7', '7 günlük ciro', `COALESCE((SELECT sum(revenue) FROM business_day d WHERE d.business_id=b.id AND d.day>${TODAY}::date-7),0)`, 'usd'), col('upgrade_end_at', 'Geliştirme bitişi', 'b.upgrade_end_at', 'date'), col('created_at', 'Kuruluş', 'b.created_at', 'date'), col('player_id', 'Oyuncu ID', 'b.player_id')],
   },
   ledger: {
     perm: 'player.view', name: 'Ekonomi hareketleri', from: "ledger_tx t JOIN player p ON p.id=t.player_id JOIN ledger_entry e ON e.tx_id=t.id AND e.account LIKE 'p:%'", id: 't.id', search: ['t.id::text', 't.reason', 'p.company'], date: 't.at', sort: 'at',
@@ -67,19 +73,24 @@ export const LISTS: Record<string, List> = {
     perm: 'notice.view', name: 'Duyurular', from: 'announcement n LEFT JOIN player p ON p.id=n.player_id', id: 'n.id', search: ['n.title', 'n.body'], date: 'n.created_at', sort: 'created_at', filters: { yayinda: ['Yayında', `n.cancelled_at IS NULL AND n.starts_at<=${SEEN} AND (n.ends_at IS NULL OR n.ends_at>${SEEN})`], planli: ['Planlanan', `n.cancelled_at IS NULL AND n.starts_at>${SEEN}`] },
     cols: [col('title', 'Başlık', 'n.title'), col('body', 'Metin', 'n.body'), col('category', 'Kategori', 'n.category'), col('target', 'Hedef', "CASE n.audience WHEN 'herkes' THEN 'Herkes' WHEN 'oyuncu' THEN p.company ELSE 'Seviye '||n.min_level||'–'||n.max_level END"), col('delivered', 'Ulaşan', '(SELECT count(*) FROM announcement_read r WHERE r.announcement_id=n.id)', 'int'), col('opened', 'Okuyan', '(SELECT count(*) FROM announcement_read r WHERE r.announcement_id=n.id AND r.read_at IS NOT NULL)', 'int'), col('starts_at', 'Başlangıç', 'n.starts_at', 'date'), col('ends_at', 'Bitiş', 'n.ends_at', 'date'), col('cancelled', 'Kaldırıldı', 'n.cancelled_at IS NOT NULL', 'bool'), col('created_by', 'Gönderen', 'n.created_by'), col('created_at', 'Oluşturma', 'n.created_at', 'date')],
   },
+  sponsors: {
+    perm: 'sponsor.view', name: 'Sponsorlar', from: 'sponsor z', id: 'z.id', search: ['z.name', 'z.body'], date: 'z.created_at', sort: 'created_at',
+    filters: { yayinda: ['Yayında', `z.active AND z.starts_at<=${SEEN} AND (z.ends_at IS NULL OR z.ends_at>${SEEN})`], planli: ['Planlanan', `z.active AND z.starts_at>${SEEN}`], bitti: ['Süresi biten', `z.ends_at<=${SEEN}`], kapali: ['Kapalı', 'NOT z.active'] },
+    cols: [col('name', 'Sponsor', 'z.name'), col('body', 'Metin', 'z.body'), col('state', 'Durum', `CASE WHEN NOT z.active THEN 'Kapalı' WHEN z.ends_at<=${SEEN} THEN 'Süresi bitti' WHEN z.starts_at>${SEEN} THEN 'Planlandı' ELSE 'Yayında' END`), col('countries', 'Ülkeler', "array_to_string(z.countries,', ')"), col('cities', 'Şehirler', "array_to_string(z.cities,', ')"), col('priority', 'Öncelik', 'z.priority', 'int'), col('starts_at', 'Başlangıç', 'z.starts_at', 'date'), col('ends_at', 'Bitiş', 'z.ends_at', 'date'), col('url', 'Bağlantı', 'z.url'), col('created_by', 'Ekleyen', 'z.created_by'), col('created_at', 'Oluşturma', 'z.created_at', 'date')],
+  },
   audit: {
-    perm: 'audit.view', name: 'Yönetici işlemleri', from: 'admin_audit a', id: 'a.id', search: ['a.admin_name', 'a.op', 'a.target_name', 'a.reason', 'a.id::text'], date: 'a.at', sort: 'at', filters: { basarisiz: ['Başarısız', 'NOT a.ok'], bakiye: ['Bakiye', "a.op IN ('player.adjust','player.reverseTx')"], ceza: ['Ceza', "a.op LIKE 'sanction.%'"], ayar: ['Ayar', "a.op LIKE 'config.%' OR a.op='settings.save'"], yonetici: ['Yönetici hesapları', "a.op LIKE 'admin.%'"] },
+    perm: 'audit.view', name: 'Yönetici işlemleri', from: 'admin_audit a', id: 'a.id', search: ['a.admin_name', 'a.op', 'a.target_name', 'a.reason', 'a.id::text'], date: 'a.at', sort: 'at', filters: { basarisiz: ['Başarısız', 'NOT a.ok'], bakiye: ['Bakiye', "a.op IN ('player.adjust','player.reverseTx')"], ceza: ['Ceza', "a.op LIKE 'sanction.%'"], ayar: ['Ayar', "a.op LIKE 'config.%' OR a.op='settings.save'"], yonetici: ['Yönetici hesapları', "a.op LIKE 'admin.%'"], dunya: ['Ülke, dil, sponsor', "a.op LIKE 'geo.%' OR a.op LIKE 'lang.%' OR a.op LIKE 'sponsor.%'"] },
     cols: [col('at', 'Tarih', 'a.at', 'date'), col('admin_name', 'Yönetici', 'a.admin_name'), col('op', 'İşlem', 'a.op'), col('target_name', 'Hedef', 'a.target_name'), col('before', 'Önceki', 'a.before'), col('after', 'Yeni', 'a.after'), col('reason', 'Gerekçe', 'a.reason'), col('approved_by', 'Onaylayan', 'a.approved_by'), col('ok', 'Başarılı', 'a.ok', 'bool'), col('error', 'Hata', 'a.error'), col('target_id', 'Hedef ID', 'a.target_id')],
   },
   worth: {
-    perm: 'ranking.view', name: 'Net servet sıralaması', from: `player p`, id: 'p.id', search: ['p.company'], sort: 'net_worth',
-    filters: Object.fromEntries(G.CITIES.filter((c) => c.active).map((c) => ['c_' + c.id, [c.name, `p.city_id='${c.id}'`]])),
-    cols: [col('company', 'Şirket', 'p.company'), col('level', 'Seviye', 'p.level', 'int'), col('city', 'Şehir', cityName), col('net_worth', 'Net servet', 'p.net_worth', 'usd'), col('player_id', 'Oyuncu ID', 'p.id')],
+    perm: 'ranking.view', name: 'Net servet sıralaması', from: `player p`, id: 'p.id', search: ['p.company', cityName], sort: 'net_worth',
+    byCountry: true,
+    cols: [col('company', 'Şirket', 'p.company'), col('level', 'Seviye', 'p.level', 'int'), col('city', 'Şehir', cityName), col('country', 'Ülke', '__COUNTRY__'), col('net_worth', 'Net servet', 'p.net_worth', 'usd'), col('player_id', 'Oyuncu ID', 'p.id')],
   },
   weekly: {
-    perm: 'ranking.view', name: 'Haftalık net kâr sıralaması', from: `player p JOIN LATERAL (SELECT sum(d.profit-d.extra) v, sum(d.revenue) r FROM business_day d JOIN business b ON b.id=d.business_id WHERE b.player_id=p.id AND d.day>=date_trunc('week',${TODAY})::date) w ON w.v IS NOT NULL`, id: 'p.id', search: ['p.company'], sort: 'net',
-    filters: Object.fromEntries(G.CITIES.filter((c) => c.active).map((c) => ['c_' + c.id, [c.name, `p.city_id='${c.id}'`]])),
-    cols: [col('company', 'Şirket', 'p.company'), col('level', 'Seviye', 'p.level', 'int'), col('city', 'Şehir', cityName), col('net', 'Bu hafta net kâr', 'w.v', 'usd'), col('revenue', 'Bu hafta ciro', 'w.r', 'usd'), col('player_id', 'Oyuncu ID', 'p.id')],
+    perm: 'ranking.view', name: 'Haftalık net kâr sıralaması', from: `player p JOIN LATERAL (SELECT sum(d.profit-d.extra) v, sum(d.revenue) r FROM business_day d JOIN business b ON b.id=d.business_id WHERE b.player_id=p.id AND d.day>=date_trunc('week',${TODAY})::date) w ON w.v IS NOT NULL`, id: 'p.id', search: ['p.company', cityName], sort: 'net',
+    byCountry: true,
+    cols: [col('company', 'Şirket', 'p.company'), col('level', 'Seviye', 'p.level', 'int'), col('city', 'Şehir', cityName), col('country', 'Ülke', '__COUNTRY__'), col('net', 'Bu hafta net kâr', 'w.v', 'usd'), col('revenue', 'Bu hafta ciro', 'w.r', 'usd'), col('player_id', 'Oyuncu ID', 'p.id')],
   },
   finance: {
     perm: 'dashboard.view', name: 'Günlük ekonomi', from: '(SELECT day, sum(revenue) r, sum(profit) p, sum(extra) x, sum(rent) k, sum(wages) w, sum(customers) c, sum(lost) l FROM business_day GROUP BY day) d', id: 'd.day', search: [], date: "(extract(epoch from d.day::timestamp)*1000)::bigint", sort: 'day',
@@ -90,10 +101,10 @@ const RANKOK = `NOT EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND 
 
 type Q = Record<string, string | undefined>;
 async function runList(pool: pg.Pool, key: string, q: Q, limit: number, offset: number, t: number) {
-  const L = LISTS[key], v: unknown[] = [], w: string[] = [];
+  const L = LISTS[key], v: unknown[] = [], w: string[] = [], filters: Record<string, [string, string]> = { ...L.filters, ...(L.byCountry ? countryFilters() : {}) };
   const p = (x: unknown) => '$' + v.push(x);
   if (q.q && L.search.length) { const a = p('%' + q.q.trim().slice(0, 80).replace(/[\\%_]/g, '\\$&') + '%'); w.push('(' + L.search.map((s) => `${s} ILIKE ${a}`).join(' OR ') + ')'); }
-  if (q.filter && L.filters && Object.hasOwn(L.filters, q.filter)) w.push('(' + L.filters[q.filter][1] + ')');
+  if (q.filter && Object.hasOwn(filters, q.filter)) w.push('(' + filters[q.filter][1] + ')');
   if (q.player && UUID.test(q.player)) { const c = L.cols.find((c) => c.key === 'player_id' || c.key === 'target_id'); if (c) w.push(`${c.sql}::text=${p(q.player)}`); }
   if (L.date) { if (q.from && /^\d+$/.test(q.from)) w.push(`${L.date}>=${p(q.from)}::bigint`); if (q.to && /^\d+$/.test(q.to)) w.push(`${L.date}<${p(q.to)}::bigint`); }
   if (key === 'worth' || key === 'weekly') w.push(RANKOK);
@@ -102,7 +113,7 @@ async function runList(pool: pg.Pool, key: string, q: Q, limit: number, offset: 
   const total = Number((await pool.query(at(`SELECT count(*) n FROM ${L.from}${where}`, t), v)).rows[0].n);
   const rows = (await pool.query(at(`SELECT ${L.id}::text AS id, ${L.cols.map((c) => `${c.sql} AS "${c.key}"`).join(', ')} FROM ${L.from}${where} ORDER BY ${sort.sql} ${q.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, ${L.id} LIMIT ${limit} OFFSET ${offset}`, t), v)).rows;
   for (const r of rows) for (const c of L.cols) if (['usd', 'int', 'date', 'dur'].includes(c.type ?? '') && r[c.key] !== null) r[c.key] = Number(r[c.key]);
-  return { name: L.name, total, rows, cols: L.cols.map(({ key, label, type }) => ({ key, label, type })), filters: Object.entries(L.filters ?? {}).map(([k, x]) => ({ key: k, label: x[0] })), hasDate: !!L.date, sort: sort.key, dir: q.dir === 'asc' ? 'asc' : 'desc' };
+  return { name: L.name, total, rows, cols: L.cols.map(({ key, label, type }) => ({ key, label, type })), filters: Object.entries(filters).map(([k, x]) => ({ key: k, label: x[0] })), hasDate: !!L.date, sort: sort.key, dir: q.dir === 'asc' ? 'asc' : 'desc' };
 }
 
 export interface AdminOpts { pool: pg.Pool; live: Live; secret: string; secure: boolean; now: () => number; version: string; times: number[]; backupDir?: string; databaseUrl?: string; loginMax?: number; origins?: string[] }
@@ -129,7 +140,7 @@ export async function adminRoutes(app: FastifyInstance, o: AdminOpts) {
   app.get('/me', async (r) => {
     const a = await auth.require(r);
     const pend = async (perm: string, sql: string) => (a.perms.includes(perm) ? Number((await pool.query(sql)).rows[0].n) : 0);
-    return { ...a, roleName: ROLES[a.role]?.name ?? a.role, env: isTestEnv() ? 'test' : 'live', version: o.version, permNames: PERMS, roles: Object.entries(ROLES).map(([id, x]) => ({ id, ...x })), rules: RULES, switches: Object.entries(SWITCHES).map(([id, x]) => ({ id, name: x.name })),
+    return { ...a, roleName: ROLES[a.role]?.name ?? a.role, env: isTestEnv() ? 'test' : 'live', version: o.version, permNames: PERMS, roles: Object.entries(ROLES).map(([id, x]) => ({ id, ...x })), rules: RULES, langs: live.langs.filter((l) => l.active).map((l) => ({ code: l.code, name: l.name })), switches: Object.entries(SWITCHES).map(([id, x]) => ({ id, name: x.name })),
       badges: { approvals: await pend('approval.decide', "SELECT count(*) n FROM approval WHERE status='bekliyor'"), appeals: await pend('sanction.edit', "SELECT count(*) n FROM appeal WHERE status='bekliyor'"), risks: await pend('risk.view', "SELECT count(*) n FROM risk_event WHERE status='acik'") } };
   });
 
@@ -155,7 +166,7 @@ export async function adminRoutes(app: FastifyInstance, o: AdminOpts) {
       throw e;
     } finally { c.release(); G.useConfigAt(now()); }
   }
-  app.post<{ Params: { op: string }; Body: P }>('/ops/:op', { bodyLimit: 512 * 1024 }, async (r) => {
+  app.post<{ Params: { op: string }; Body: P }>('/ops/:op', { bodyLimit: 2 * 1024 * 1024 }, async (r) => {
     const op = Object.hasOwn(OPS, r.params.op) ? OPS[r.params.op] : undefined;
     const a = await auth.require(r);
     if (!op) throw new GameError('NOT_FOUND', 404);
@@ -286,6 +297,11 @@ export async function adminRoutes(app: FastifyInstance, o: AdminOpts) {
       return { errors: [], diff: diff(cur, r.body.data), sim: { days, old, next } };
     } finally { G.useConfigAt(now()); }
   });
+
+  app.get('/geo', async (r) => { await auth.require(r, 'geo.view'); return geoInfo(pool); });
+  app.get('/langs', async (r) => { await auth.require(r, 'lang.view'); return langInfo(pool, live); });
+  app.get<{ Params: { code: string } }>('/langs/:code', async (r) => { await auth.require(r, 'lang.view'); return langTexts(live, r.params.code); });
+  app.get<{ Params: { id: string } }>('/sponsors/:id', async (r) => { await auth.require(r, 'sponsor.view'); const x = UUID.test(r.params.id) && (await pool.query('SELECT * FROM sponsor WHERE id=$1', [r.params.id])).rows[0]; if (!x) throw new GameError('NOT_FOUND', 404); return { ...x, starts_at: Number(x.starts_at), ends_at: x.ends_at && Number(x.ends_at) }; });
 
   app.get('/settings', async (r) => { await auth.require(r, 'system.view'); return { settings: live.settings, defaults: DEFAULT_SETTINGS }; });
   app.get('/admins', async (r) => { await auth.require(r, 'admin.manage'); return { rows: (await pool.query('SELECT id, username, role, perms, totp_secret IS NOT NULL twofa, last_login_at, disabled_at, created_at FROM admin_user ORDER BY created_at')).rows }; });

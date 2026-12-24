@@ -4,20 +4,21 @@ import * as G from '@ps/game';
 import { hashPassword } from '../auth.ts';
 import { DEFAULT_SETTINGS, SWITCHES, type Live, type Settings } from '../live.ts';
 import { loadPlayer, savePlayer } from '../pg-store.ts';
+import { say } from '../i18n.ts';
 import { PERMS, ROLES, createAdmin, isTestEnv, resetAdmin, type Admin } from './core.ts';
 
 const { GameError } = G;
 export type P = Record<string, unknown>;
 export interface Ctx { c: pg.PoolClient; admin: Admin; now: number; id: string; reason: string; live: Live; after: (() => Promise<unknown>)[] }
 export interface Done { target?: { type: string; id?: string; name?: string }; before?: unknown; after?: unknown; result?: unknown }
-interface Op { perm: string; /** Gerekçe istenmeyen, geri alınabilir işlemler. */ free?: boolean; approval?: (p: P, s: Settings) => boolean; run: (x: Ctx, p: P) => Promise<Done> }
+export interface Op { perm: string; /** Gerekçe istenmeyen, geri alınabilir işlemler. */ free?: boolean; approval?: (p: P, s: Settings) => boolean; run: (x: Ctx, p: P) => Promise<Done> }
 
-const bad = (msg: string): never => { throw new GameError('INVALID', 400, { message: msg }); };
-const str = (v: unknown, n: string, min: number, max: number) => { const s = typeof v === 'string' ? v.normalize('NFC').trim() : ''; if (s.length < min || s.length > max || /[\u0000-\u0008]/.test(s)) bad(`${n} ${min}–${max} karakter olmalı.`); return s; };
-const int = (v: unknown, n: string, min: number, max: number) => { if (!Number.isSafeInteger(v) || (v as number) < min || (v as number) > max) bad(`${n} ${min.toLocaleString('tr')}–${max.toLocaleString('tr')} arasında olmalı.`); return v as number; };
-const optInt = (v: unknown, n: string, min: number, max: number) => (v === null || v === undefined ? null : int(v, n, min, max));
-const uuid = (v: unknown) => { if (typeof v !== 'string' || !/^[0-9a-f-]{36}$/i.test(v)) bad('Kimlik geçersiz.'); return v as string; };
-const one = async (x: Ctx, sql: string, v: unknown[], lock = true) => { const r = (await x.c.query(sql + (lock ? ' FOR UPDATE' : ''), v)).rows[0]; if (!r) throw new GameError('NOT_FOUND', 404); return r; };
+export const bad = (msg: string): never => { throw new GameError('INVALID', 400, { message: msg }); };
+export const str = (v: unknown, n: string, min: number, max: number) => { const s = typeof v === 'string' ? v.normalize('NFC').trim() : ''; if (s.length < min || s.length > max || /[\u0000-\u0008]/.test(s)) bad(`${n} ${min}–${max} karakter olmalı.`); return s; };
+export const int = (v: unknown, n: string, min: number, max: number) => { if (!Number.isSafeInteger(v) || (v as number) < min || (v as number) > max) bad(`${n} ${min.toLocaleString('tr')}–${max.toLocaleString('tr')} arasında olmalı.`); return v as number; };
+export const optInt = (v: unknown, n: string, min: number, max: number) => (v === null || v === undefined ? null : int(v, n, min, max));
+export const uuid = (v: unknown) => { if (typeof v !== 'string' || !/^[0-9a-f-]{36}$/i.test(v)) bad('Kimlik geçersiz.'); return v as string; };
+export const one = async (x: Ctx, sql: string, v: unknown[], lock = true) => { const r = (await x.c.query(sql + (lock ? ' FOR UPDATE' : ''), v)).rows[0]; if (!r) throw new GameError('NOT_FOUND', 404); return r; };
 
 /** Oyuncuyu kilitler, şimdiye getirir, değiştirir, kaydeder. Oyuncu çevrimiçi sayılmaz. */
 async function withAgg<T>(x: Ctx, id: string, fn: (g: G.Aggregate, at: number) => T | Promise<T>) {
@@ -92,7 +93,7 @@ export const OPS: Record<string, Op> = {
       const logo = int(p.logo, 'Logo', 0, G.LOGOS.length - 1);
       if (!G.CITIES.some((c) => c.id === p.cityId && (c.active || c.id === o.city_id))) bad('Şehir açık değil.');
       if ((await x.c.query('SELECT 1 FROM player WHERE company_key=$1 AND id<>$2', [company.toLocaleLowerCase('tr'), o.id])).rowCount) throw new GameError('COMPANY_TAKEN', 409);
-      await x.c.query('UPDATE player SET name=$2, company=$3, company_key=$4, logo=$5, city_id=$6 WHERE id=$1', [o.id, name, company, company.toLocaleLowerCase('tr'), logo, p.cityId]);
+      await x.c.query('UPDATE player SET name=$2, company=$3, company_key=$4, logo=$5, city_id=$6, country_id=$7 WHERE id=$1', [o.id, name, company, company.toLocaleLowerCase('tr'), logo, p.cityId, G.cityOf(p.cityId as string)!.country]);
       return { target: { type: 'oyuncu', id: o.id, name: company }, before: { ad: o.name, sirket: o.company, logo: o.logo, sehir: o.city_id }, after: { ad: name, sirket: company, logo, sehir: p.cityId } };
     },
   },
@@ -247,12 +248,15 @@ export const OPS: Record<string, Op> = {
       const last = (await x.c.query('SELECT id, data, effective_at FROM config_release WHERE cancelled_at IS NULL ORDER BY effective_at DESC, id DESC LIMIT 1')).rows[0];
       if ((last?.id ?? 0) !== p.base) throw new GameError('INVALID', 409, { message: 'Bu arada başka bir sürüm yayımlandı. Sayfayı yenileyip değişikliğini yeniden yap.' });
       if (last && Number(last.effective_at) > x.now) bad('Yürürlüğe girmeyi bekleyen bir sürüm var. Önce onu iptal et veya bekle.');
-      const prev: G.Tuning = last?.data ?? G.DEFAULT_TUNING, data = p.data as G.Tuning, err = G.validateTuning(data, prev);
+      const prev: G.Tuning = last ? G.normalizeTuning(last.data) : G.DEFAULT_TUNING, data = p.data as G.Tuning, err = G.validateTuning(data, prev);
       if (err.length) throw new GameError('INVALID', 400, { message: err.slice(0, 8).join('\n') });
       const d = diff(prev, data); if (!d.length) bad('Değişiklik yok.');
       const at = Math.max(x.now + 1000, optInt(p.effectiveAt, 'Yürürlük', 0, x.now + 90 * G.DAY) ?? 0);
       const id = (await x.c.query('INSERT INTO config_release(data,effective_at,created_at,created_by,reason) VALUES ($1,$2,$3,$4,$5) RETURNING id', [JSON.stringify(data), at, x.now, x.admin.name, x.reason])).rows[0].id;
-      if (p.announce === true) await x.c.query("INSERT INTO announcement(id,title,body,category,audience,starts_at,ends_at,created_by,created_at) VALUES ($1,'Ekonomi güncellemesi',$2,'guncelleme','herkes',$3,$4,$5,$3)", [randomUUID(), `${x.reason}\n\nYeni değerler ${new Date(at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul', dateStyle: 'long', timeStyle: 'short' })} itibarıyla geçerli. Önceki süre eski değerlerle hesaplanır.`, x.now, at + 7 * G.DAY, x.admin.name]);
+      if (p.announce === true) {
+        const day = (l: string) => new Date(at).toLocaleString(l === 'tr' ? 'tr-TR' : l, { timeZone: l === 'tr' ? 'Europe/Istanbul' : 'UTC', dateStyle: 'long', timeStyle: 'short' }) + (l === 'tr' ? '' : ' UTC'), text = (l: string) => ({ title: say(l, 'notice.eco.title', x.live.texts[l]), body: G.fill(say(l, 'notice.eco.body', x.live.texts[l]), { date: day(l) }) }), tr = text('tr');
+        await x.c.query("INSERT INTO announcement(id,title,body,i18n,category,audience,starts_at,ends_at,created_by,created_at) VALUES ($1,$2,$3,$4,'guncelleme','herkes',$5,$6,$7,$5)", [randomUUID(), tr.title, `${x.reason}\n\n${tr.body}`, JSON.stringify(Object.fromEntries(x.live.langs.filter((l) => l.active && l.code !== 'tr').map((l) => [l.code, text(l.code)]))), x.now, at + 7 * G.DAY, x.admin.name]);
+      }
       x.after.push(() => x.live.reload());
       return { target: { type: 'ayar', id: String(id), name: `Sürüm ${id}` }, before: Object.fromEntries(d.map((r) => [r.path, r.from])), after: { ...Object.fromEntries(d.map((r) => [r.path, r.to])), yururluk: at }, result: { version: id } };
     },
@@ -296,10 +300,12 @@ export const OPS: Record<string, Op> = {
     run: async (x, p) => {
       const title = str(p.title, 'Başlık', 3, 80), body = str(p.body, 'Metin', 3, 1000), aud = String(p.audience);
       if (!['herkes', 'oyuncu', 'seviye'].includes(aud) || !['duyuru', 'bakim', 'guncelleme', 'kampanya', 'etkinlik'].includes(p.category as string)) bad('Hedef veya kategori geçersiz.');
+      // Çevrilmeyen diller İngilizceyi, o da yoksa Türkçeyi görür.
+      const tx = Object.fromEntries(Object.entries((p.i18n ?? {}) as Record<string, P>).filter(([l, v]) => l !== 'tr' && x.live.langs.some((y) => y.code === l) && v && (v.title || v.body)).map(([l, v]) => [l, { title: str(v.title, `${l} başlığı`, 3, 80), body: str(v.body, `${l} metni`, 3, 1000) }]));
       const st = Math.max(x.now, optInt(p.startsAt, 'Başlangıç', 0, x.now + 365 * G.DAY) ?? 0), en = optInt(p.endsAt, 'Bitiş', st + 60_000, x.now + 730 * G.DAY);
       const pid = aud === 'oyuncu' ? (await one(x, 'SELECT id FROM player WHERE id=$1', [uuid(p.playerId)], false)).id : null;
       const lo = aud === 'seviye' ? int(p.minLevel, 'En düşük seviye', 1, 100) : null, hi = aud === 'seviye' ? int(p.maxLevel, 'En yüksek seviye', lo!, 100) : null, id = randomUUID();
-      await x.c.query('INSERT INTO announcement VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL)', [id, title, body, p.category, aud, pid, lo, hi, st, en, x.admin.name, x.now]);
+      await x.c.query('INSERT INTO announcement VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,NULL,$13)', [id, title, body, p.category, aud, pid, lo, hi, st, en, x.admin.name, x.now, JSON.stringify(tx)]);
       return { target: { type: 'duyuru', id, name: title }, after: { hedef: aud, baslangic: st } };
     },
   },
@@ -318,7 +324,7 @@ export const OPS: Record<string, Op> = {
       const o = x.live.settings, m = (p.maintenance ?? {}) as P, ap = (p.approval ?? {}) as P;
       const ver = (v: unknown, n: string) => { const s = str(v ?? '', n, 0, 20); if (s && !/^\d+\.\d+\.\d+$/.test(s)) bad(`${n} 1.2.3 biçiminde olmalı.`); return s; };
       const n: Settings = {
-        maintenance: { on: m.on === true, message: str(m.message ?? '', 'Bakım açıklaması', m.on === true ? 5 : 0, 500), until: optInt(m.until, 'Bakım bitişi', 0, x.now + 30 * G.DAY) },
+        maintenance: { on: m.on === true, message: str(m.message ?? '', 'Bakım açıklaması', m.on === true ? 5 : 0, 500), until: optInt(m.until, 'Bakım bitişi', 0, x.now + 30 * G.DAY), i18n: Object.fromEntries(Object.entries((m.i18n ?? {}) as P).filter(([l, v]) => x.live.langs.some((y) => y.code === l) && typeof v === 'string' && v.trim()).map(([l, v]) => [l, str(v, `${l} bakım açıklaması`, 1, 500)])) },
         registration: p.registration !== false, minVersion: ver(p.minVersion, 'En düşük sürüm'), latestVersion: ver(p.latestVersion, 'Güncel sürüm'),
         disabled: (Array.isArray(p.disabled) ? p.disabled : []).filter((k): k is string => typeof k === 'string' && k in SWITCHES),
         approval: { usd: int(ap.usd, 'Dolar onay sınırı', 0, 9e14), gold: int(ap.gold, 'Altın onay sınırı', 0, 9e14), gem: int(ap.gem, 'Elmas onay sınırı', 0, 9e14), exp: int(ap.exp, 'Deneyim onay sınırı', 0, 9e14), config: ap.config === true },

@@ -1,5 +1,15 @@
 # Sürüm notları
 
+## 0.4.0
+- 6 dil: Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, Arapça (sağdan sola). Telefon dili algılanır, seçim hesaba kaydedilir
+- Başlangıç ülkesi: Türkiye, Almanya, ABD, Fransa, İtalya, Birleşik Krallık. 313 şehir, etkileşimli vektör harita, yüklenemezse liste
+- Şehir ekonomisi: müşteri, ticaret, üretim, kira, rekabet ve nakliye; %20 kâr / %80 gider dengesi her yerde aynı
+- Harita ve şehir ekranı, şehir / ülke / dünya sıralaması, sponsor alanı
+- Başka şehirde işletme seviye 15, yurt dışında seviye 50. **Değişen kural:** önceden ikinci işletme (seviye 6) açık olan her şehirde kurulabiliyordu; açılmış işletmeler etkilenmez
+- Panel: dil yönetimi, ülkeler ve şehirler, harita yükleme, sponsorlar, çok dilli duyuru ve bakım metni
+- İstek sınırı artık oturuma göre; aynı mobil operatör adresindeki oyuncular birbirini kilitlemez
+- Veritabanı geçişi `003_global.sql`: mevcut oyuncular Türkiye'ye kaydedilir; para, işletme ve şehirleri değişmez. Güncellemeden önce yedek al
+
 ## 0.3.0
 - cPanel (Setup Node.js App + PostgreSQL) kurulum paketi; Node 20 ve PostgreSQL 10+ desteği
 - İstek sınırı uydurma adres başlığıyla aşılamaz

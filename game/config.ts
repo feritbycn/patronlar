@@ -2,7 +2,7 @@
  * Ekonomi yapılandırması. Para birimi: sanal dolar, tam sayı SENT.
  * Bir değer değişince CONFIG_VERSION artırılır; her defter kaydı bu sürümü taşır.
  */
-export const CONFIG_VERSION = '2026-12-24.1';
+export const CONFIG_VERSION = '2026-12-24.2';
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -81,27 +81,6 @@ export const productCost = (s: SectorCfg, p: ProductCfg) => Math.max(1, Math.flo
 export const ticket = (s: SectorCfg) => s.products.reduce((a, p) => a + p.weight * p.qty * p.price, 0);
 export const unitsPerCustomer = (s: SectorCfg) => s.products.reduce((a, p) => a + p.weight * p.qty, 0);
 
-/* ---------- Bölgeler: 81 il veride var, pilot iller açık ---------- */
-export interface DistrictCfg { id: string; name: string; rent: number; demand: number }
-export interface CityCfg { id: string; name: string; active: boolean; districts: DistrictCfg[] }
-const d = (id: string, name: string, rent: number, demand: number): DistrictCfg => ({ id, name, rent, demand });
-const PILOT: Record<string, DistrictCfg[]> = {
-  '34': [d('34-kadikoy', 'Kadıköy', 1.2, 1.12), d('34-umraniye', 'Ümraniye', 1, 1.02), d('34-esenyurt', 'Esenyurt', 0.85, 0.95)],
-  '06': [d('06-cankaya', 'Çankaya', 1.12, 1.08), d('06-kecioren', 'Keçiören', 0.92, 0.98), d('06-etimesgut', 'Etimesgut', 0.88, 0.95)],
-  '35': [d('35-konak', 'Konak', 1.12, 1.08), d('35-bornova', 'Bornova', 1, 1.03), d('35-buca', 'Buca', 0.88, 0.95)],
-  '16': [d('16-nilufer', 'Nilüfer', 1.05, 1.04), d('16-osmangazi', 'Osmangazi', 0.95, 1), d('16-yildirim', 'Yıldırım', 0.85, 0.94)],
-  '07': [d('07-muratpasa', 'Muratpaşa', 1.12, 1.08), d('07-konyaalti', 'Konyaaltı', 1.05, 1.04), d('07-kepez', 'Kepez', 0.86, 0.94)],
-};
-const IL = 'Adana,Adıyaman,Afyonkarahisar,Ağrı,Amasya,Ankara,Antalya,Artvin,Aydın,Balıkesir,Bilecik,Bingöl,Bitlis,Bolu,Burdur,Bursa,Çanakkale,Çankırı,Çorum,Denizli,Diyarbakır,Edirne,Elazığ,Erzincan,Erzurum,Eskişehir,Gaziantep,Giresun,Gümüşhane,Hakkâri,Hatay,Isparta,Mersin,İstanbul,İzmir,Kars,Kastamonu,Kayseri,Kırklareli,Kırşehir,Kocaeli,Konya,Kütahya,Malatya,Manisa,Kahramanmaraş,Mardin,Muğla,Muş,Nevşehir,Niğde,Ordu,Rize,Sakarya,Samsun,Siirt,Sinop,Sivas,Tekirdağ,Tokat,Trabzon,Tunceli,Şanlıurfa,Uşak,Van,Yozgat,Zonguldak,Aksaray,Bayburt,Karaman,Kırıkkale,Batman,Şırnak,Bartın,Ardahan,Iğdır,Yalova,Karabük,Kilis,Osmaniye,Düzce'.split(',');
-export let CITIES: CityCfg[] = IL.map((name, i) => {
-  const id = String(i + 1).padStart(2, '0');
-  return { id, name, active: !!PILOT[id], districts: PILOT[id] ?? [] };
-});
-export const districtOf = (id: string) => {
-  for (const c of CITIES) for (const x of c.districts) if (x.id === id) return { city: c, district: x };
-  throw new Error('unknown district ' + id);
-};
-
 /* ---------- İşletme gelişimi: 6 kademe x 5 adım ---------- */
 export const TIERS = ['Küçük dükkân', 'Geniş dükkân', 'Büyük işletme', 'Mega işletme', 'Plaza', 'Holding merkezi'];
 export const STEPS = 5;
@@ -161,7 +140,8 @@ export const depotCap = (s: SectorCfg, level: number, p: ProductCfg) => Math.cei
 export let DEPOT_H = 12;
 /** Sen yokken satış süresi (saat): kasiyer, tam kadro, müdür, kıdemli müdür. */
 export let OFFLINE_H = [4, 8, 12, 24];
-export const leadMs = (level: number) => (3 + tierOf(level) * 2) * 60_000;
+/** Tedarik süresi; coef şehrin nakliye ve üretim durumundan gelir. */
+export const leadMs = (level: number, coef = 1) => Math.round((3 + tierOf(level) * 2) * 60_000 * coef);
 export let OPENING_STOCK_H = 3;
 export const queueCap = (s: SectorCfg, level: number) => Math.max(10, Math.ceil(customersCap(s, level) / 12));
 
@@ -206,9 +186,14 @@ export let FEATURES: FeatureCfg[] = [
   { id: 'clan', name: 'Klana katılma', level: 10, ready: false, info: 'Ortak projeler ve ekonomik savaş.' },
   { id: 'orders', name: 'Online sipariş', level: 12, ready: false, info: 'Eve teslim siparişleri.' },
   { id: 'courier', name: 'Kurye ve motor', level: 13, ready: false, info: 'Teslimatı kuryeye devret.' },
+  { id: 'branch_city', name: 'Başka şehirde şube', level: 15, ready: true, info: 'Ülkendeki diğer şehirlerde işletme aç.' },
   { id: 'factory', name: 'Fabrika', level: 18, ready: false, info: 'Kendi ürününü üret.' },
   { id: 'franchise', name: 'Bayilik', level: 25, ready: false, info: 'Markanı bayilere aç.' },
   { id: 'holding', name: 'Holding', level: 40, ready: false, info: 'Şirketlerini tek çatıda topla.' },
+  { id: 'export', name: 'İhracat ve ithalat', level: 45, ready: false, info: 'Ülkeler arasında ürün alıp sat.' },
+  { id: 'abroad', name: 'Yurt dışında işletme', level: 50, ready: true, info: 'Başka ülkelerin şehirlerinde işletme aç.' },
+  { id: 'tender', name: 'Uluslararası ihaleler', level: 60, ready: false, info: 'Büyük ticaret ihalelerine katıl.' },
+  { id: 'global', name: 'Global holding', level: 75, ready: false, info: 'Ülke şirketlerini tek merkezden yönet.' },
 ];
 
 /* ---------- Başlangıç görevleri ---------- */
@@ -235,17 +220,22 @@ const readTuning = () => ({
   startCash: START_CASH, deposit: DEPOSIT, profitPermille: PROFIT_PERMILLE, openingStockH: OPENING_STOCK_H, depotH: DEPOT_H, offlineH: OFFLINE_H,
   payback: PAYBACK_H, upHours: UP_HOURS, tierLevel: TIER_LEVEL, slots: SLOTS, cancelRefund: UPGRADE_CANCEL_REFUND,
   hireH: HIRE_H, starLevel: STAR_LEVEL, wageF: WAGE_F, trainH: TRAIN_H, trainCostH: TRAIN_COST_H, branchF: BRANCH_F, branchH: BRANCH_H,
-  sectors: SECTORS, cities: CITIES, features: FEATURES, quests: QUESTS, titles: TITLES,
+  sectors: SECTORS, features: FEATURES, quests: QUESTS, titles: TITLES,
 });
 export type Tuning = ReturnType<typeof readTuning>;
 export const DEFAULT_TUNING: Tuning = structuredClone(readTuning());
+/** Eski sürümde yayımlanan ayarı bugünkü yapıya getirir: şehirler ayrı yönetilir, yeni özellikler varsayılanla eklenir. */
+export function normalizeTuning(x: Tuning): Tuning {
+  const { cities: _, ...t } = x as Tuning & { cities?: unknown };
+  return { ...t, features: DEFAULT_TUNING.features.map((f) => ({ ...(t.features.find((o) => o.id === f.id) ?? f), ready: f.ready })) };
+}
 let activeVersion = 0;
 export const configVersion = () => (activeVersion ? `${CONFIG_VERSION}+${activeVersion}` : CONFIG_VERSION);
 export function applyTuning(t: Tuning, version: number) {
   START_CASH = t.startCash; DEPOSIT = t.deposit; PROFIT_PERMILLE = t.profitPermille; OPENING_STOCK_H = t.openingStockH; DEPOT_H = t.depotH; OFFLINE_H = t.offlineH;
   PAYBACK_H = t.payback; UP_HOURS = t.upHours; TIER_LEVEL = t.tierLevel; SLOTS = t.slots; UPGRADE_CANCEL_REFUND = t.cancelRefund;
   HIRE_H = t.hireH; STAR_LEVEL = t.starLevel; WAGE_F = t.wageF; TRAIN_H = t.trainH; TRAIN_COST_H = t.trainCostH; BRANCH_F = t.branchF; BRANCH_H = t.branchH;
-  SECTORS = t.sectors; CITIES = t.cities; FEATURES = t.features; QUESTS = t.quests; TITLES = t.titles;
+  SECTORS = t.sectors; FEATURES = t.features; QUESTS = t.quests; TITLES = t.titles;
   activeVersion = version;
 }
 export const COUNTERS: Counter[] = ['served', 'shelved', 'ordered', 'sales', 'hired', 'upgraded', 'businesses'];
@@ -260,7 +250,7 @@ export function validateTuning(t: Tuning, prev: Tuning): string[] {
     if (b && typeof b === 'object') return !!a && typeof a === 'object' && Object.keys(b).every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) && Object.keys(a).every((k) => k in b);
     return typeof a === typeof b && (typeof a !== 'number' || Number.isFinite(a));
   };
-  if (!same(t, DEFAULT_TUNING) || !t.cities.every((c) => c.districts.every((x) => same(x, { id: '', name: '', rent: 1, demand: 1 })))) return ['Ayar yapısı geçersiz.'];
+  if (!same(t, DEFAULT_TUNING)) return ['Ayar yapısı geçersiz.'];
   const rng = (n: string, v: number, lo: number, hi: number, whole = true) => { if (v < lo || v > hi || (whole && !Number.isInteger(v))) e.push(`${n}: ${lo}–${hi} arasında${whole ? ' tam sayı' : ''} olmalı.`); };
   const list = (n: string, v: number[], len: number, lo: number, hi: number, whole = false) => { if (v.length !== len) e.push(`${n}: ${len} değer olmalı.`); v.forEach((x, i) => rng(`${n} ${i + 1}`, x, lo, hi, whole)); };
   rng('Başlangıç sermayesi', t.startCash, 0, 1_000_000_00); rng('Depozito', t.deposit, 0, 100_000_00);
@@ -291,10 +281,6 @@ export function validateTuning(t: Tuning, prev: Tuning): string[] {
     if (s.setup * Math.min(...t.branchF) < t.deposit + stock) e.push(`${s.name}: kuruluş bedeli depozito ve açılış stokunu karşılamıyor.`);
   }
   if (Math.min(...t.sectors.filter((s) => s.active && s.minLevel <= 1).map((s) => s.setup)) * t.branchF[0] > t.startCash) e.push('Başlangıç sermayesi hiçbir ilk işletmeye yetmiyor.');
-  uniq('Şehir', t.cities.map((x) => x.id)); kept('Şehir', t.cities.map((x) => x.id), prev.cities.map((x) => x.id));
-  if (!t.cities.some((c) => c.active)) e.push('En az bir şehir açık olmalı.');
-  const dist = t.cities.flatMap((c) => c.districts); uniq('İlçe', dist.map((x) => x.id)); kept('İlçe', dist.map((x) => x.id), prev.cities.flatMap((c) => c.districts.map((x) => x.id)));
-  for (const c of t.cities) { nm(c.id, c.name, 40); if (c.active && !c.districts.length) e.push(`${c.name}: açmak için en az bir ilçe ekle.`); for (const x of c.districts) { nm(x.id, x.name, 40); rng(`${x.name} kira`, x.rent, 0.1, 10, false); rng(`${x.name} talep`, x.demand, 0.1, 5, false); } }
   const fid = DEFAULT_TUNING.features;
   if (t.features.length !== fid.length || t.features.some((f, i) => f.id !== fid[i].id || f.ready !== fid[i].ready)) e.push('Özellik listesi değiştirilemez, yalnız seviye ve metin düzenlenir.');
   for (const f of t.features) { nm(f.id, f.name); nm(f.id + ' açıklama', f.info, 160); rng(`${f.name} seviye`, f.level, 1, 100); }

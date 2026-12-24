@@ -36,6 +36,13 @@ Yetkiler kişi başına açılıp kapatılabilir. Denetim sunucuda yapılır.
 - Risk puanı yalnız işarettir; otomatik ceza yoktur.
 - `admin_audit` ve defter tablolarında değiştirme ve silme veritabanında engellidir.
 
+## Dil, ülke ve sponsor
+- **Dil yönetimi:** Metinler sunucudan değişir, uygulama güncellemesi gerekmez. Yeni dil kapalı eklenir; bütün metinler ve `{n}` gibi alanlar tamamlanmadan açılamaz. Toplu çeviri için "Dosya indir / Dosya yükle" (JSON). Sektör, ürün, unvan gibi adların Türkçesi Ekonomi sayfasındadır.
+- **Yeni ülke:** 1) Ülkeyi kapalı ekle. 2) Eyalet/bölge sınırlarını GeoJSON olarak yükle (kullanım iznin olan kaynak). 3) Şehirleri ekle, yerini haritada göster. 4) Ülkeyi aç. Bayrak ülke kodundan gelir.
+- Şehir katsayıları yeni açılan işletmelere uygulanır; mevcut işletmenin sözleşmesi değişmez. Kapatılan ülke veya şehirdeki oyuncular oynamaya devam eder, yeni kayıt almaz.
+- **Sponsor:** Ülke ve şehir seçilmezse global. Tarihi gelince kendiliğinden açılır ve kapanır. Oyunda "Sponsor" etiketiyle görünür.
+- **Duyuru ve bakım metni** dil dil yazılabilir. Boş bırakılan dil duyuruda İngilizceyi, o da yoksa Türkçeyi; bakımda Türkçeyi görür.
+
 ## Yedek
 Sunucu sayfasındaki düğme `backups` birimine yedek alır. Dışarı almak: `docker compose cp app:/backups ./panel-yedek`. Geri yükleme bilerek yalnız sunucudan yapılır: `./backup.sh restore DOSYA.dump`.
 
@@ -47,10 +54,10 @@ Oyunda karşılığı bulunmadığı için menüye konmadı; ilgili oyun sistemi
 - Klan ve klan savaşı, banka ve kredi, kurye ve araç, gayrimenkul
 - Reklam, Google Play satın alma, gelir raporu, VIP, market paketleri, hızlandırıcı, kozmetik
 - Global sohbet, özel mesaj, arkadaşlık ve moderasyonu; bunlara bağlı ceza türleri
-- Sponsor alanları, günlük ödül takvimi, sezon ve etkinlik
+- Günlük ödül takvimi, sezon ve oynanabilir etkinlik (kampanya ve etkinlik şimdilik duyuru olarak gönderilir)
 - Telefon bildirimi (duyuru oyun içi kutuya düşer), üretim ve ticaret sıralamaları, sezon arşivi
 
 Oyunda karşılığı olduğu hâlde bu sürüme girmeyenler:
 - Hesap yedeği/geri yükleme ve hesap devri; test sunucusuna temizlenmiş hesap kopyası
-- Panelden görsel dosyası yükleme (sektör ve rozetler hazır görsellerden seçilir), yeni ülke ekleme
+- Panelden görsel dosyası yükleme (sektör ve rozetler hazır görsellerden seçilir)
 - Panel içinden geri yükleme, İngilizce arayüz (sözlük altyapısı `admin/src/lib.tsx`)

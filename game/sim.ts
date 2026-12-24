@@ -162,7 +162,7 @@ export function simulate(b: Business, from: number, to: number, openUntil: numbe
           const cost = productCost(s, p);
           const qty = Math.min(Math.floor((cap - have) * reach), Math.floor(budget / cost));
           if (qty < Math.max(10, cap * 0.04)) continue;
-          b.orders.push({ id: newId(), product: p.id, qty, cost: qty * cost, arriveAt: end + leadMs(b.level) });
+          b.orders.push({ id: newId(), product: p.id, qty, cost: qty * cost, arriveAt: end + leadMs(b.level, b.leadCoef) });
           r.purchases += qty * cost;
           r.orderedCount++;
         }

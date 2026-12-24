@@ -1,4 +1,4 @@
-# Patronlar Savaşı 0.3.0
+# Patronlar Savaşı 0.4.0
 
 Sürüm notları: [docs/SURUMLER.md](docs/SURUMLER.md). Şartnamenin 1–4. aşamalarının oynanabilir çekirdeği. Kapsam, sapmalar ve eksikler: [docs/DURUM.md](docs/DURUM.md).
 
@@ -9,7 +9,9 @@ Sürüm notları: [docs/SURUMLER.md](docs/SURUMLER.md). Şartnamenin 1–4. aşa
 | `client/` | React arayüzü ve Capacitor Android projesi |
 | `admin/` | Web yönetim paneli ([docs/ADMIN.md](docs/ADMIN.md)) |
 | `deploy/` | Docker Compose, Caddy (HTTPS), yedekleme |
-| `tools/` | Denge simülasyonu, görsel hazırlama |
+| `game/i18n/` | Çeviri dosyaları (tr, en, de, fr, es, ar) |
+| `client/public/geo/`, `flags/` | Ülke haritaları ve bayraklar ([docs/HARITA.md](docs/HARITA.md)) |
+| `tools/` | Denge simülasyonu, harita ve görsel hazırlama |
 
 ## Bilgisayarda çalıştırma
 Node 22+ ve PostgreSQL 16 gerekir.

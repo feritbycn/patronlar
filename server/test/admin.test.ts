@@ -139,7 +139,7 @@ test('Seviye yükseltme ve düşürme; uyumsuzluk uyarısı', async () => {
   const p = await player();
   await E.op('player.setLevel', { playerId: p.id, level: 12 }); assert.equal((await p.state()).body.state.player.level, 12);
   await E.op('player.adjust', { playerId: p.id, currency: 'usd', amount: 50_000_00 });
-  assert.equal((await p.act('openBusiness', { sector: 'kafe', districtId: '35-konak', name: 'İki' })).status, 200);
+  assert.equal((await p.act('openBusiness', { sector: 'kafe', districtId: '34-kadikoy', name: 'İki' })).status, 200);
   assert.ok((await E.get(`/players/${p.id}/level-check?level=3`)).body.warnings.length >= 1);
   const r = await E.op('player.setLevel', { playerId: p.id, level: 3 }); assert.ok(r.body.result.warnings.length);
   const s = (await p.state()).body.state; assert.deepEqual([s.player.level, s.businesses.length], [3, 2]);

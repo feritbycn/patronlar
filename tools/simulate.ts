@@ -15,7 +15,7 @@ function play(pr: Profile, sector: string) {
   let n = 0;
   const id = () => 'i' + n++;
   let now = START + pr.sessions[0] * G.HOUR;
-  const g = G.newAggregate('p', 'Test', 'Test A.Ş.', 0, '34', now, id);
+  const g = G.newAggregate('p', 'Test', 'Test A.Ş.', 0, G.districtOf(process.argv[3] ?? '34-umraniye').city.id, now, id);
   const act = (name: string, a: object = {}) => {
     const snap = structuredClone(g);
     try { G.runAction(g, name, a as Record<string, unknown>, now, id); trim(); return true; } catch (e) {
@@ -28,7 +28,7 @@ function play(pr: Profile, sector: string) {
   const tot = { revenue: 0, profit: 0, extra: 0, fund: 0 };
   const trim = () => { for (const d of g.dayDelta) { tot.revenue += d.revenue; tot.profit += d.profit; tot.extra += d.extra; tot.fund += d.fund; } g.newTx = []; g.dayDelta = []; };
   const rows: string[] = [];
-  act('openBusiness', { sector, districtId: '34-umraniye', name: 'Dükkân' });
+  act('openBusiness', { sector, districtId: process.argv[3] ?? '34-umraniye', name: 'Dükkân' });
   let firstMinutes = '';
 
   const manage = () => {
@@ -78,7 +78,7 @@ function play(pr: Profile, sector: string) {
     }
     const nb = g.businesses.length;
     if (nb < G.maxBusinesses(lv) && nb > 0 && G.bal(g, G.acc.usd('p')) > G.branchCost(G.sectorOf(sector), nb) * 1.3) {
-      if (act('openBusiness', { sector: G.SECTORS[nb % 4].id, districtId: '34-umraniye', name: 'Şube ' + nb })) mark(`${nb + 1}. işletme`);
+      if (act('openBusiness', { sector: G.SECTORS[nb % 4].id, districtId: process.argv[3] ?? '34-umraniye', name: 'Şube ' + nb })) mark(`${nb + 1}. işletme`);
     }
     for (const b of g.businesses) for (let t = 1; t <= G.tierOf(b.level); t++) mark(G.TIERS[t]);
     for (const l of [2, 3, 5, 6, 10, 15, 20, 30, 40]) if (lv >= l) mark('L' + l);

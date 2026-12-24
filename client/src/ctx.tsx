@@ -3,7 +3,7 @@ import type { BusinessView, GameState } from '@ps/game';
 
 export type Tab = 'home' | 'biz' | 'trade' | 'clan' | 'profile';
 export type BizTab = 'is' | 'stok' | 'kadro' | 'gelistir' | 'finans';
-export interface Route { tab: Tab; biz?: string; bizTab?: BizTab; page?: 'new' | 'ledger' }
+export interface Route { tab: Tab; biz?: string; bizTab?: BizTab; page?: 'new' | 'ledger' | 'map' | 'city'; city?: string }
 export interface Ctx {
   s: GameState; busy: string | null;
   /** Sunucu saatine göre şimdi. */

@@ -1,53 +1,57 @@
-/** Kaynak metin Türkçedir; başka dil için sözlük eklenir: DICT.en['Kasa'] = 'Till' */
-const DICT: Record<string, Record<string, string>> = { tr: {} };
-export let lang = 'tr';
-export const setLang = (l: string) => { lang = l; };
-export const t = (s: string) => DICT[lang]?.[s] ?? s;
-export const locale = () => (lang === 'tr' ? 'tr-TR' : 'en-US');
+import { cfg, keyText, lang, locale, t } from './i18n.ts';
+import type { QuestCfg } from '@ps/game';
+import { sectorOf, titleOf } from '@ps/game';
 
 export const num = (n: number, d = 0) => n.toLocaleString(locale(), { maximumFractionDigits: d });
+/** 0.2 → %20 / 20% */
+export const pct = (v: number, d = 0) => v.toLocaleString(locale(), { style: 'percent', maximumFractionDigits: d });
 /** Tam tutar; küçük tutarda sent varsa gösterilir. */
 export function money(cents: number) {
   const a = Math.abs(cents);
   const frac = a < 1000_00 && a % 100 !== 0 ? 2 : 0;
-  return `${cents < 0 ? '-' : ''}$${(frac ? a / 100 : Math.floor(a / 100)).toLocaleString(locale(), { minimumFractionDigits: frac, maximumFractionDigits: frac })}`;
+  return ltr(`${cents < 0 ? '-' : ''}$${(frac ? a / 100 : Math.floor(a / 100)).toLocaleString(locale(), { minimumFractionDigits: frac, maximumFractionDigits: frac })}`);
 }
+/** Sağdan sola yazıda işaret ve para simgesi yer değiştirmesin. */
+const ltr = (s: string) => (document.documentElement.dir === 'rtl' ? `\u2066${s}\u2069` : s);
 export function short(cents: number) {
   const a = Math.abs(cents) / 100;
   if (a < 100_000) return money(cents);
   const [v, u] = a >= 1e12 ? [a / 1e12, 'T'] : a >= 1e9 ? [a / 1e9, 'B'] : a >= 1e6 ? [a / 1e6, 'M'] : [a / 1e3, 'K'];
   // Aşağı yuvarla: bakiyeyi olduğundan yüksek gösterme.
-  return `${cents < 0 ? '-' : ''}$${(Math.floor(v * 10) / 10).toLocaleString(locale())}${u}`;
+  return ltr(`${cents < 0 ? '-' : ''}$${(Math.floor(v * 10) / 10).toLocaleString(locale())}${u}`);
 }
+const unit = (n: number, u: string) => n.toLocaleString(locale(), { style: 'unit', unit: u, unitDisplay: u === 'day' ? 'long' : 'short' });
 export function dur(ms: number) {
   const s = Math.max(0, Math.ceil(ms / 1000));
-  if (s < 60) return `${s} sn`;
+  if (s < 60) return unit(s, 'second');
   const m = Math.floor(s / 60);
-  if (m < 60) return s % 60 && m < 10 ? `${m} dk ${s % 60} sn` : `${m} dk`;
+  if (m < 60) return s % 60 && m < 10 ? `${unit(m, 'minute')} ${unit(s % 60, 'second')}` : unit(m, 'minute');
   const h = Math.floor(m / 60);
-  return h < 48 ? `${h} sa${m % 60 ? ` ${m % 60} dk` : ''}` : `${Math.floor(h / 24)} gün`;
+  return h < 48 ? `${unit(h, 'hour')}${m % 60 ? ` ${unit(m % 60, 'minute')}` : ''}` : unit(Math.floor(h / 24), 'day');
 }
+export const perH = (v: string) => t('u.perHour', { v });
 export const date = (ms: number) => new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'long' });
+export const full = (ms: number) => new Date(ms).toLocaleString(locale(), { dateStyle: 'long', timeStyle: 'short' });
+export const stamp = (ms: number) => new Date(ms).toLocaleString(locale(), { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+export const join = (a: string[]) => a.join(lang === 'ar' ? '، ' : ', ');
 
-const ERR: Record<string, string> = {
-  INSUFFICIENT_FUNDS: 'Kasada yeterli para yok.', JOB_RUNNING: 'Önce elindeki işi bitir.', NO_CUSTOMER: 'Şu an bekleyen müşteri yok.',
-  SHELF_EMPTY: 'Raf boş. Önce depodan ürün yerleştir.', SHELF_FULL: 'Raflar zaten dolu.', DEPOT_EMPTY: 'Depo boş. Tedarikçiden ürün sipariş et.',
-  DEPOT_FULL: 'Depoda bu kadar yer yok.', NO_SLOT: 'Kadro dolu. İşletmeyi geliştirerek yer aç.', BUSINESS_LIMIT: 'Bu seviyede daha fazla işletme açamazsın.',
-  UPGRADE_RUNNING: 'Devam eden bir geliştirme var.', NOT_OPEN_YET: 'İşletme henüz açılmadı.', IN_ARREARS: 'Önce birikmiş kira ve maaş açığını kapat.',
-  USERNAME_TAKEN: 'Bu kullanıcı adı alınmış.', COMPANY_TAKEN: 'Bu şirket adı alınmış.', BAD_LOGIN: 'Kullanıcı adı veya parola yanlış.', INVALID_NAME: 'Ad uygun değil. 2–24 karakter kullan; emoji ve < > kullanma.',
-  RATE_LIMITED: 'Çok hızlı denedin. Biraz bekle.', NETWORK: 'Sunucuya ulaşılamıyor. Bağlantını kontrol et.', UNAUTHORIZED: 'Oturumun kapandı. Yeniden giriş yap.',
-  CITY_CLOSED: 'Bu şehir henüz açılmadı.', PROMO_INVALID: 'Bu kod geçerli değil.', PROMO_EXPIRED: 'Bu kodun süresi veya kullanım hakkı bitmiş.', PROMO_USED: 'Bu kodu zaten kullandın.', PROMO_LEVEL: 'Bu kod senin seviyen için değil.', REGISTRATION_CLOSED: 'Yeni kayıt şu an kapalı.', APPEAL_EXISTS: 'Bu ceza için itirazın zaten alınmış.',
-  ALREADY_CLAIMED: 'Bu ödülü zaten aldın.', QUEST_INCOMPLETE: 'Görev henüz tamamlanmadı.',
-};
-export const errText = (e: { code?: string; data?: { level?: number; feature?: string; missing?: number; reason?: string; endsAt?: number | null } }) =>
-  e.code === 'LEVEL_LOCKED' ? `${e.data?.feature}, seviye ${at(e.data?.level ?? 1)} açılır.`
-  : e.code === 'RESTRICTED' ? `Bu işlem hesabında kısıtlı${e.data?.endsAt ? ` (${date(e.data.endsAt)} tarihine kadar)` : ''}. Neden: ${e.data?.reason}`
-  : e.code === 'SWITCHED_OFF' ? `${e.data?.feature} geçici olarak kapalı.`
-  : e.code === 'INSUFFICIENT_FUNDS' && e.data?.missing ? `Kasada ${money(e.data.missing)} eksik.`
-  : ERR[e.code ?? ''] ?? 'İşlem tamamlanamadı. Tekrar dene.';
+/* ---- Ayardan gelen adlar ---- */
+export const sectorName = (id: string) => cfg(`sector.${id}`, sectorOf(id).name);
+export const productName = (sector: string, id: string) => cfg(`product.${sector}.${id}`, sectorOf(sector).products.find((p) => p.id === id)!.name);
+export const featName = (f: { id: string; name: string }) => cfg(`feature.${f.id}`, f.name);
+export const featInfo = (f: { id: string; info: string }) => cfg(`feature.${f.id}.info`, f.info);
+export const titleName = (level: number) => { const x = titleOf(level); return cfg(`title.${x[0]}`, x[1]); };
+export const tierName = (i: number) => t(`tier.${i}`);
+/** Türkçede paneldeki görev adı; diğer dillerde hedef türünden üretilir, panelden eklenen görev de çevrilmiş olur. */
+export const questTitle = (q: QuestCfg) => (lang === 'tr' ? q.title : t(`quest.${q.counter}`, { n: q.counter === 'sales' ? money(q.target) : num(q.target) }));
 
-/** Sayıya gelen bulunma eki: 6'da, 8'de, 10'da, 13'te, 40'ta. */
-export function at(n: number) {
-  const one = ['', 'de', 'de', 'te', 'te', 'te', 'da', 'de', 'de', 'da'][n % 10], ten = ['', 'da', 'de', 'da', 'ta', 'de', 'ta', 'te', 'de', 'da'][Math.floor(n / 10) % 10];
-  return `${n}'${n % 10 ? one : n % 100 ? ten : 'de'}`;
+type Err = { code?: string; data?: { level?: number; key?: string; n?: number; city?: string; missing?: number; reason?: string; endsAt?: number | null } };
+const ERR = ['JOB_RUNNING', 'NO_CUSTOMER', 'SHELF_EMPTY', 'SHELF_FULL', 'DEPOT_EMPTY', 'DEPOT_FULL', 'NO_SLOT', 'BUSINESS_LIMIT', 'UPGRADE_RUNNING', 'NOT_OPEN_YET', 'IN_ARREARS', 'USERNAME_TAKEN', 'COMPANY_TAKEN', 'BAD_LOGIN', 'INVALID_NAME', 'RATE_LIMITED', 'NETWORK', 'UNAUTHORIZED', 'CITY_CLOSED', 'COUNTRY_CLOSED', 'COUNTRY_MISMATCH', 'SECTOR_NOT_HERE', 'PROMO_INVALID', 'PROMO_EXPIRED', 'PROMO_USED', 'PROMO_LEVEL', 'REGISTRATION_CLOSED', 'APPEAL_EXISTS', 'ALREADY_CLAIMED', 'QUEST_INCOMPLETE', 'INSUFFICIENT_FUNDS'];
+export function errText(e: Err) {
+  const d = e.data ?? {}, what = d.key ? keyText(d.key, { n: d.n ?? 0 }) : t('err.thisFeature');
+  if (e.code === 'LEVEL_LOCKED') return t('err.level', { what, n: d.level ?? 1 });
+  if (e.code === 'RESTRICTED') return d.endsAt ? t('err.restrictedUntil', { date: date(d.endsAt), reason: d.reason ?? '' }) : t('err.restricted', { reason: d.reason ?? '' });
+  if (e.code === 'SWITCHED_OFF' || e.code === 'NOT_AVAILABLE') return t('err.off', { what });
+  if (e.code === 'INSUFFICIENT_FUNDS' && d.missing) return t('err.short', { v: money(d.missing) });
+  return t(ERR.includes(e.code ?? '') ? `err.${e.code}` : 'err.other');
 }

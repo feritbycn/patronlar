@@ -203,7 +203,7 @@ test('Geliştirme: sunucu süresi, iptal iadesi, kapasite artışı %15–30, an
 
 test('Şube: seviye 6, artan maliyet, açılış süresi', async () => {
   const p = await player();
-  const body = { sector: 'kafe', districtId: '35-konak', name: 'İkinci' };
+  const body = { sector: 'kafe', districtId: '34-kadikoy', name: 'İkinci' };
   assert.equal((await act(p, 'openBusiness', body)).status, 403);
   await setLevel(p, 6); await grant(p, 50_000_00);
   const r = await act(p, 'openBusiness', body);

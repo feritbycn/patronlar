@@ -9,17 +9,17 @@ export const PERMS: Record<string, string> = {
   'dashboard.view': 'Kontrol paneli', 'player.view': 'Oyuncuları görme', 'player.edit': 'Ad, şirket, görev düzeltme', 'player.access': 'Parola sıfırlama ve oturum kapatma',
   'balance.edit': 'Bakiye ve deneyim değiştirme', 'level.edit': 'Seviye değiştirme', 'sanction.edit': 'Ceza ve itiraz yönetimi', 'risk.view': 'Risk kayıtlarını görme', 'risk.review': 'Risk inceleme',
   'business.view': 'İşletmeleri görme', 'business.edit': 'İşletme düzeltme', 'economy.view': 'Ekonomi ayarlarını görme', 'economy.publish': 'Ekonomi ayarı yayımlama',
-  'promo.view': 'Ödül kodlarını görme', 'promo.edit': 'Ödül kodu yönetimi', 'notice.view': 'Duyuruları görme', 'notice.edit': 'Duyuru gönderme', 'ranking.view': 'Sıralamalar',
+  'promo.view': 'Ödül kodlarını görme', 'promo.edit': 'Ödül kodu yönetimi', 'notice.view': 'Duyuruları görme', 'notice.edit': 'Duyuru gönderme', 'ranking.view': 'Sıralamalar', 'geo.view': 'Ülke ve şehirleri görme', 'geo.edit': 'Ülke, şehir ve harita yönetimi', 'lang.view': 'Dilleri görme', 'lang.edit': 'Dil ve çeviri yönetimi', 'sponsor.view': 'Sponsorları görme', 'sponsor.edit': 'Sponsor yönetimi',
   'report.export': 'Dışa aktarma', 'audit.view': 'İşlem geçmişi', 'approval.decide': 'İkinci onay verme', 'system.view': 'Sunucu durumu', 'system.manage': 'Bakım, sürüm, yedek', 'admin.manage': 'Yönetici hesapları',
 };
 const ALL = Object.keys(PERMS), VIEW = ALL.filter((p) => p.endsWith('.view') && p !== 'audit.view');
 export const ROLES: Record<string, { name: string; perms: string[] }> = {
   sahip: { name: 'Sistem Sahibi', perms: ALL },
   genel: { name: 'Genel Yönetici', perms: ALL.filter((p) => p !== 'admin.manage') },
-  ekonomi: { name: 'Ekonomi Yöneticisi', perms: ['dashboard.view', 'player.view', 'balance.edit', 'level.edit', 'business.view', 'business.edit', 'economy.view', 'economy.publish', 'promo.view', 'ranking.view', 'report.export', 'approval.decide'] },
+  ekonomi: { name: 'Ekonomi Yöneticisi', perms: ['dashboard.view', 'player.view', 'balance.edit', 'level.edit', 'business.view', 'business.edit', 'economy.view', 'economy.publish', 'geo.view', 'geo.edit', 'promo.view', 'ranking.view', 'report.export', 'approval.decide'] },
   moderator: { name: 'Moderatör', perms: ['dashboard.view', 'player.view', 'sanction.edit', 'risk.view', 'risk.review', 'notice.view', 'ranking.view'] },
   destek: { name: 'Destek Personeli', perms: ['dashboard.view', 'player.view', 'player.edit', 'player.access', 'business.view', 'notice.view', 'promo.view'] },
-  pazarlama: { name: 'Kampanya Yöneticisi', perms: ['dashboard.view', 'promo.view', 'promo.edit', 'notice.view', 'notice.edit', 'ranking.view', 'report.export'] },
+  pazarlama: { name: 'Kampanya Yöneticisi', perms: ['dashboard.view', 'promo.view', 'promo.edit', 'notice.view', 'notice.edit', 'lang.view', 'lang.edit', 'sponsor.view', 'sponsor.edit', 'geo.view', 'ranking.view', 'report.export'] },
   izleyici: { name: 'İstatistik Görüntüleyici', perms: VIEW },
   test: { name: 'Test Yetkilisi', perms: ALL.filter((p) => !['admin.manage', 'player.access', 'audit.view'].includes(p)) },
 };

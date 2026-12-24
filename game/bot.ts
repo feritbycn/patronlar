@@ -1,6 +1,7 @@
 /** Ayar önizlemesi: gerçek motoru örnek bir oyuncuyla çalıştırır. Yürürlükteki ayarlarla çalışır, veritabanına dokunmaz. */
 import * as C from './config.ts';
 import { acc, bal, newAggregate, playerLevel, runActionRaw, view } from './engine.ts';
+import { CITIES, districtsOf } from './geo.ts';
 import { headcount, totalHeads } from './sim.ts';
 import { GameError } from './types.ts';
 
@@ -9,7 +10,7 @@ export function previewRun(days: number, sectorId: string) {
   const id = () => 'i' + n++;
   const start = Date.UTC(2027, 0, 4, 8);
   let now = start;
-  const city = C.CITIES.find((c) => c.active)!;
+  const city = CITIES.find((c) => c.id === '34')!;
   const g = newAggregate('p', 'Bot', 'Bot', 0, city.id, now, id);
   const out: { day: number; level: number; cash: number; worth: number; revenue: number; net: number; businesses: number }[] = [];
   let rev = 0, net = 0;
@@ -19,7 +20,7 @@ export function previewRun(days: number, sectorId: string) {
     catch (e) { if (!(e instanceof GameError)) throw e; Object.assign(g, snap); return false; }
   };
   const s = C.sectorOf(sectorId);
-  const did = city.districts[0].id;
+  const did = districtsOf(city)[1].id;
   act('openBusiness', { sector: s.id, districtId: did, name: 'Bot' });
   const cash = () => bal(g, acc.usd('p'));
   const manage = () => {

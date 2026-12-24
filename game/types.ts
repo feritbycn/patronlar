@@ -12,6 +12,8 @@ export interface Business {
   simAt: number;
   /** Açılış anındaki sözleşme katsayıları; sonradan geriye dönük değişmez. */
   rentCoef: number; demandCoef: number;
+  /** Tedarik süresi katsayısı ve şehir; eski deneme kayıtlarında olmayabilir. */
+  leadCoef?: number; cityId?: string;
   queue: number; satisfaction: number; service: number; demandLevel: number;
   serveCarry: number; shelveCarry: number;
   rentRem: number; wageRem: number; // sent*ms kalanı, tam sayı
@@ -25,7 +27,7 @@ export interface Job {
   customers: number; revenue: number; items: { product: string; qty: number }[];
 }
 export interface Player {
-  id: string; name: string; company: string; logo: number; cityId: string; createdAt: number; lastSeen: number;
+  id: string; name: string; company: string; logo: number; cityId: string; countryId?: string; createdAt: number; lastSeen: number;
   salesTotal: number; bonusExp: number;
   /** Yönetici düzeltmesi, eksi olabilir. Ciro ve kredi hesabına girmez. */
   adminExp?: number;
