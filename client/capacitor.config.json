@@ -1,0 +1,1 @@
+{ "appId": "com.patronlarsavasi.app", "appName": "Patronlar Savaşı", "webDir": "dist", "backgroundColor": "#101d2d", "android": { "allowMixedContent": false } }

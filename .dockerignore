@@ -1,0 +1,7 @@
+node_modules
+**/dist
+**/dist-demo
+client/android
+.git
+.env
+backups

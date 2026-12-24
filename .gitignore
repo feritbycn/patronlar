@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-demo/
+.env
+backups/
+*.jks
+*.keystore
+!client/android/app/deneme.keystore

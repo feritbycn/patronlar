@@ -1,0 +1,28 @@
+name: patronlar
+x-log: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: patronlar, POSTGRES_DB: patronlar, POSTGRES_PASSWORD: "${DB_PASSWORD:?DB_PASSWORD gerekli}" }
+    volumes: [ "db:/var/lib/postgresql/data" ]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U patronlar"], interval: 10s, retries: 10 }
+    logging: *log
+  app:
+    build: ..
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: "postgres://patronlar:${DB_PASSWORD}@db:5432/patronlar"
+      TRUST_PROXY: "1"
+      APP_ORIGINS: "https://localhost" # Capacitor Android uygulamasının kaynağı
+    logging: *log
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [ app ]
+    ports: [ "80:80", "443:443" ]
+    environment: { DOMAIN: "${DOMAIN:?DOMAIN gerekli}" }
+    volumes: [ "./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data" ]
+    logging: *log
+volumes: { db: {}, caddy: {} }

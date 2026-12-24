@@ -1,0 +1,47 @@
+# Patronlar Savaşı 0.1.0
+
+Şartnamenin 1–4. aşamalarının oynanabilir çekirdeği. Kapsam, sapmalar ve eksikler: [docs/DURUM.md](docs/DURUM.md).
+
+| Klasör | İçerik |
+|---|---|
+| `game/` | Oyun kuralları, ekonomi ayarları (`config.ts`), simülasyon, defter |
+| `server/` | Fastify API, PostgreSQL geçişleri, kabul testleri |
+| `client/` | React arayüzü ve Capacitor Android projesi |
+| `deploy/` | Docker Compose, Caddy (HTTPS), yedekleme |
+| `tools/` | Denge simülasyonu, görsel hazırlama |
+
+## Bilgisayarda çalıştırma
+Node 22+ ve PostgreSQL 16 gerekir.
+```
+npm ci
+createdb patronlar
+DATABASE_URL=postgres://localhost/patronlar npm run dev:server   # 1. pencere
+npm run dev:client                                               # 2. pencere, http://localhost:5173
+```
+Tablolar ilk açılışta kurulur. Windows PowerShell'de değişkeni önce `$env:DATABASE_URL="..."` ile tanımla.
+
+Testler: `TEST_DATABASE_URL=postgres://localhost/postgres npm test` (geçici bir veritabanı açıp siler).
+Denge: `npm run simulate -- 60`
+
+## APK ve AAB
+`main` dalına her gönderimde GitHub testleri çalıştırır, APK ile AAB'yi derler ve deponun **Releases** sayfasına ekler.
+
+- **APK:** Telefondan Releases sayfasını aç, `.apk` dosyasını indir ve kur. Sonraki sürümler üzerine kurulur, ilerleme silinmez.
+- **Sunucu:** Settings > Secrets and variables > Actions > Variables altında `VITE_API_URL` yoksa APK sunucusuz deneme modunda derlenir. VPS hazır olunca `https://alan-adin` yaz; sonraki sürüm sunucuya bağlanır. Deneme ilerlemesi hesaba taşınmaz.
+- **AAB:** İmza anahtarı eklenmediyse adı `imzasiz` ile biter ve Play Console kabul etmez. İmzalı olması için bir kez anahtar üret:
+```
+keytool -genkeypair -keystore patronlar.jks -alias patronlar -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 patronlar.jks
+```
+Çıktıyı ve parolaları Settings > Secrets and variables > Actions > **Secrets** altına ekle: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`patronlar`), `ANDROID_KEY_PASSWORD`. Anahtarı ve parolayı yedekle, depoya koyma. Mağazaya göndermeden önce `VITE_API_URL` tanımlı olsun.
+
+`client/android/app/deneme.keystore` yalnız deneme APK'sı içindir ve bilerek herkese açıktır.
+
+## VPS
+Docker kurulu sunucuda alan adını VPS'e yönlendir, 80 ve 443 portlarını aç:
+```
+cd deploy && cp .env.example .env    # DOMAIN ve DB_PASSWORD doldur
+docker compose up -d --build
+curl https://ALAN_ADIN/ready
+```
+Günlük yedek için cron: `0 3 * * * /yol/deploy/backup.sh`. Yedekleri sunucu dışına da kopyala.
