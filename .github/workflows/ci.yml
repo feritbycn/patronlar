@@ -31,6 +31,8 @@ jobs:
           docker compose exec -T app wget -qO- http://127.0.0.1:3000/admin/ | grep -q Yönetim
           docker compose exec -T app sh -c 'pg_dump --version && touch /backups/x && rm /backups/x'
           sh ./backup.sh && ls -l backups
+          sh ./backup.sh restore "$(ls backups/*.dump | head -1)"
+          test "$(docker compose exec -T db psql -U patronlar -Atc 'select count(*) from admin_user')" = 1
           docker compose down -v
   android:
     needs: test
