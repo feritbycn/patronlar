@@ -50,7 +50,7 @@ export function previewRun(days: number, sectorId: string) {
       now = start + day * C.DAY + h * C.HOUR;
       const end = now + 15 * 60_000;
       act('sync'); manage();
-      while (now < end) { const b = g.businesses[0]; if (!b) break; const low = b.stock.some((l) => l.shelf < 6 && l.depot > 0); now += act(low ? 'shelve' : 'serve', { businessId: b.id }) ? 11_000 : 30_000; }
+      while (now < end) { const b = g.businesses[0]; if (!b) break; const low = b.stock.some((l) => l.shelf < 6 && l.depot > 0); now += act(low ? 'shelve' : 'serve', { businessId: b.id }) ? 2_500 : 20_000; }
       act('sync'); manage();
     }
     const v = view_(g, now);

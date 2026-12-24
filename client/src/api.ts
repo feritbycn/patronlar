@@ -124,7 +124,7 @@ class DemoApi implements Api {
   constructor() {
     try {
       const s = JSON.parse(local.get('ps.demo') ?? 'null');
-      if (s) { this.store.aggs = new Map([['demo', s.agg]]); this.store.dayRows = new Map(s.days); this.store.tx = new Map([['demo', s.tx]]); this.ok = true; }
+      if (s) { s.agg.jobs ??= []; for (const b of s.agg.businesses) b.clean ??= 1; this.store.aggs = new Map([['demo', s.agg]]); this.store.dayRows = new Map(s.days); this.store.tx = new Map([['demo', s.tx]]); this.ok = true; }
     } catch { /* bozuk kayıt: baştan başla */ }
     this.store.onSave = () => local.set('ps.demo', JSON.stringify({ agg: this.store.aggs.get('demo'), days: [...this.store.dayRows], tx: this.store.tx.get('demo')?.slice(-60) }));
   }

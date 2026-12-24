@@ -1,5 +1,17 @@
 # Sürüm notları
 
+## 0.5.0
+- **Canlı işletme sahnesi:** dükkânın içi izometrik ve hareketli. Müşteriler girer, reyona bakar, ürün alır, kasada sıraya geçer, öder ve torbasıyla çıkar; kafe ve hızlı yemekte masaya oturur. Market, fırın, kafe ve hızlı yemeğin kendi mekânı, ekipmanı ve ürünleri vardır
+- Kasaya, rafa, depoya, personele, yerdeki kire ve teslimatçıya dokunulabilir; aynı işlerin düğmeleri de durur
+- Elle hizmet 8 saniyeden **1 saniyeye**, raf dizme 10 saniyeden 1,5 saniyeye indi. Satış, raf ve temizlik birbirini kilitlemez; kasa sayısı kademeyle 1'den 5'e çıkar
+- Kazanç yazısı ve uçan para yalnız sunucunun onayladığı satıştan sonra görünür; satış, net kâr ve deneyim ayrı yazılır
+- Raflar ve depo gerçek stoka göre boşalır. Her geliştirme adımı dükkâna yeni bir parça ekler, her kademe salonu büyütür
+- Yeni: temizlik ve temizlik görevlisi. Yeni dönüş özeti: müşteri, ciro, zorunlu gider, net kâr, gelen sipariş, tükenen ürün
+- Yakınlaştırma, kaydırma, içeri / dışarı görünümü, düşük / orta / yüksek grafik
+- Panel: Ekonomi > Canlı işletme (süreler, müşteri çarpanı, kasa sayısı, sahne, sponsor panosu), yıldız verimi ve görev seviyeleri
+- **Değişen kurallar:** yıldız verimi %60/70/80/90/100 (önce %55/70/85/95/100). Yeni işe alımda görev seviyeleri: kasiyer 2, reyon 3, temizlik 4, satın almacı 5, müdür 8 (önce hepsi 2). Alınmış personel korunur
+- Veritabanı geçişi `004_live.sql`: para, işletme, personel ve süren işler korunur. Güncellemeden önce yedek al
+
 ## 0.4.0
 - 6 dil: Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, Arapça (sağdan sola). Telefon dili algılanır, seçim hesaba kaydedilir
 - Başlangıç ülkesi: Türkiye, Almanya, ABD, Fransa, İtalya, Birleşik Krallık. 313 şehir, etkileşimli vektör harita, yüklenemezse liste

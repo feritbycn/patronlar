@@ -46,7 +46,7 @@ export const tierName = (i: number) => t(`tier.${i}`);
 export const questTitle = (q: QuestCfg) => (lang === 'tr' ? q.title : t(`quest.${q.counter}`, { n: q.counter === 'sales' ? money(q.target) : num(q.target) }));
 
 type Err = { code?: string; data?: { level?: number; key?: string; n?: number; city?: string; missing?: number; reason?: string; endsAt?: number | null } };
-const ERR = ['JOB_RUNNING', 'NO_CUSTOMER', 'SHELF_EMPTY', 'SHELF_FULL', 'DEPOT_EMPTY', 'DEPOT_FULL', 'NO_SLOT', 'BUSINESS_LIMIT', 'UPGRADE_RUNNING', 'NOT_OPEN_YET', 'IN_ARREARS', 'USERNAME_TAKEN', 'COMPANY_TAKEN', 'BAD_LOGIN', 'INVALID_NAME', 'RATE_LIMITED', 'NETWORK', 'UNAUTHORIZED', 'CITY_CLOSED', 'COUNTRY_CLOSED', 'COUNTRY_MISMATCH', 'SECTOR_NOT_HERE', 'PROMO_INVALID', 'PROMO_EXPIRED', 'PROMO_USED', 'PROMO_LEVEL', 'REGISTRATION_CLOSED', 'APPEAL_EXISTS', 'ALREADY_CLAIMED', 'QUEST_INCOMPLETE', 'INSUFFICIENT_FUNDS'];
+const ERR = ['JOB_RUNNING', 'NO_CUSTOMER', 'SHELF_EMPTY', 'ALREADY_CLEAN', 'SHELF_FULL', 'DEPOT_EMPTY', 'DEPOT_FULL', 'NO_SLOT', 'BUSINESS_LIMIT', 'UPGRADE_RUNNING', 'NOT_OPEN_YET', 'IN_ARREARS', 'USERNAME_TAKEN', 'COMPANY_TAKEN', 'BAD_LOGIN', 'INVALID_NAME', 'RATE_LIMITED', 'NETWORK', 'UNAUTHORIZED', 'CITY_CLOSED', 'COUNTRY_CLOSED', 'COUNTRY_MISMATCH', 'SECTOR_NOT_HERE', 'PROMO_INVALID', 'PROMO_EXPIRED', 'PROMO_USED', 'PROMO_LEVEL', 'REGISTRATION_CLOSED', 'APPEAL_EXISTS', 'ALREADY_CLAIMED', 'QUEST_INCOMPLETE', 'INSUFFICIENT_FUNDS'];
 export function errText(e: Err) {
   const d = e.data ?? {}, what = d.key ? keyText(d.key, { n: d.n ?? 0 }) : t('err.thisFeature');
   if (e.code === 'LEVEL_LOCKED') return t('err.level', { what, n: d.level ?? 1 });

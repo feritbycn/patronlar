@@ -1,9 +1,9 @@
 import {
-  BILL_KEYS, COST_KEYS, DEFAULT_TUNING, applyTuning, configVersion, DAY, DEPOSIT, EXP_PER_CENTS, FEATURES, HOUR, MANUAL_SERVE_MS, MANUAL_SHELVE_MS, MAX_BIZ_LEVEL,
+  BILL_KEYS, COST_KEYS, DEFAULT_TUNING, applyTuning, configVersion, DAY, DEPOSIT, EXP_PER_CENTS, FEATURES, HOUR, MANUAL_MS, MAX_BIZ_LEVEL,
   OPENING_STOCK_H, PERIOD, PRESENCE_MS, PROFIT_MAX_PERMILLE, PROFIT_PERMILLE, QUESTS, ROLES, SLOTS, START_CASH, STAR_LEVEL, TRAIN_H,
   UPGRADE_CANCEL_REFUND, branchCost, branchMs, customersCap, depotCap, hireCost, leadMs, levelFromExp, manualBatch,
-  maxBusinesses, productCost, queueCap, revenueCap, sectorOf, shelfCap, titleOf, trainCost, upgradeInfo,
-  type CostKey, type QuestCfg, type Role, type Tuning,
+  maxBusinesses, productCost, queueCap, registers, roleLevel, revenueCap, sectorOf, shelfCap, titleOf, trainCost, upgradeInfo,
+  type CostKey, type JobType, type QuestCfg, type Role, type Tuning,
 } from './config.ts';
 import { cityLock, cityOf, districtOf, placeCoefs, sectorAllowed } from './geo.ts';
 import { addStaff, applyEvents, demandRate, emptyResult, offlineCapMs, rentRate, serveRate, simulate, totalHeads, wageRate } from './sim.ts';
@@ -80,7 +80,7 @@ export function requireFeature(p: Player, id: string) {
 export function newAggregate(id: string, name: string, company: string, logo: number, cityId: string, now: number, newId: NewId): Aggregate {
   const g: Aggregate = {
     player: { id, name, company, logo, cityId, countryId: cityOf(cityId)?.country ?? 'tr', createdAt: now, lastSeen: now, salesTotal: 0, bonusExp: 0, adminExp: 0, playMs: 0, served: 0, shelved: 0, ordered: 0, hired: 0, upgraded: 0, claimed: [] },
-    businesses: [], job: null, accounts: {}, newTx: [], dayDelta: [],
+    businesses: [], jobs: [], accounts: {}, newTx: [], dayDelta: [],
   };
   post(g, now, newId(), 'baslangic_sermayesi', 'sistem', null, [['sys:hibe', -START_CASH], [acc.usd(id), START_CASH]]);
   return g;
@@ -110,7 +110,8 @@ export function splitRevenue(sector: string, cumBefore: number, revenue: number)
   return { profit, alloc };
 }
 export function postSale(g: Aggregate, b: Business, revenue: number, at: number, newId: NewId) {
-  if (revenue <= 0) return;
+  if (revenue <= 0) return { profit: 0, exp: 0 };
+  const before = Math.floor(g.player.salesTotal / EXP_PER_CENTS);
   const { profit, alloc } = splitRevenue(b.sector, b.cumRevenue, revenue);
   post(g, at, newId(), 'satis', 'normal_oyun', b.id, [
     ['sys:musteriler', -revenue], [acc.usd(g.player.id), profit],
@@ -119,6 +120,7 @@ export function postSale(g: Aggregate, b: Business, revenue: number, at: number,
   b.cumRevenue += revenue;
   g.player.salesTotal += revenue;
   addDay(g, b, at, { revenue, profit });
+  return { profit, exp: Math.floor(g.player.salesTotal / EXP_PER_CENTS) - before };
 }
 
 /** Tahakkuku ilgili rezervden ayırır; yetmeyen kısım gün sonuna kadar açık kalır. */
@@ -164,23 +166,31 @@ function payDue(g: Aggregate, b: Business, now: number, newId: NewId) {
 /** Tüm işletmeleri şimdiye getirir. Her yazma işleminden önce çağrılır; tekrar çağrısı yeni gelir üretmez. */
 export function settle(g: Aggregate, now: number, newId: NewId, present = true) {
   // Arada yürürlüğe giren ayar varsa önceki süre eski ayarla kapatılır; değişiklik geriye dönük işlemez.
-  const from = Math.min(now, ...g.businesses.map((b) => b.simAt));
+  const from = Math.min(now, ...g.businesses.map((b) => b.simAt)), gone = now - g.player.lastSeen;
+  const sum = () => g.dayDelta.reduce((a, d) => ({ customers: a.customers + d.customers, lost: a.lost + d.lost, revenue: a.revenue + d.revenue, profit: a.profit + d.profit, extra: a.extra + d.extra }), { customers: 0, lost: 0, revenue: 0, profit: 0, extra: 0 });
+  const was = sum(); g.gains = []; g.away = null; g.events = { delivered: 0, upgraded: 0 };
   for (const r of timeline) if (r.at > from && r.at < now) { useConfigAt(r.at - 1); settleSegment(g, r.at, newId, false); }
   useConfigAt(now);
   settleSegment(g, now, newId, present);
+  if (present && gone >= AWAY_MS && g.businesses.length) {
+    const d = sum(), revenue = d.revenue - was.revenue, profit = d.profit - was.profit, extra = d.extra - was.extra;
+    g.away = { ms: gone, customers: d.customers - was.customers, lost: d.lost - was.lost, revenue, expenses: revenue - profit, extra, profit: profit - extra, ...g.events,
+      empty: g.businesses.flatMap((b) => b.stock.filter((l) => l.shelf + l.depot < (sectorOf(b.sector).products.find((x) => x.id === l.product)?.qty ?? 1)).map((l) => ({ businessId: b.id, product: l.product }))) };
+    g.gains = []; // uzun aradan sonra tek tek kazanç yerine özet gösterilir
+  }
+  delete g.events;
 }
+/** Bu kadar aradan sonra dönüş özeti gösterilir. */
+const AWAY_MS = 15 * 60_000;
 /** present=false: yönetici işlemi; oyuncu çevrimiçi sayılmaz. */
 function settleSegment(g: Aggregate, now: number, newId: NewId, present: boolean) {
   const p = g.player;
   if (present && now < p.lastSeen) now = p.lastSeen; // sunucu saati geri gitse bile zaman geri sarılmaz
-  const job = g.job && g.job.endAt <= now ? g.job : null;
+  const done = g.jobs.filter((j) => j.endAt <= now);
   for (const b of g.businesses) {
     const openUntil = isSuspended(g, b) ? b.simAt : p.lastSeen + Math.max(PRESENCE_MS, offlineCapMs(b));
-    let jobRevenue = 0;
-    if (job && job.businessId === b.id) {
-      if (job.type === 'serve') jobRevenue = job.revenue;
-      else for (const it of job.items) b.stock.find((x) => x.product === it.product)!.shelf += it.qty;
-    }
+    const mine = done.filter((j) => j.businessId === b.id), staff = { customers: 0, revenue: 0, profit: 0, exp: 0 };
+    for (const j of mine) { if (j.type === 'shelve') for (const it of j.items) b.stock.find((x) => x.product === it.product)!.shelf += it.qty; if (j.type === 'clean') b.clean = 1; }
     // Sonradan eklenen ürünler için boş stok satırı aç.
     for (const x of sectorOf(b.sector).products) if (!b.stock.some((l) => l.product === x.id)) b.stock.push({ product: x.id, shelf: 0, depot: 0, carry: 0 });
     let t = b.simAt;
@@ -189,7 +199,9 @@ function settleSegment(g: Aggregate, now: number, newId: NewId, present: boolean
       // Kapanıştan sonra günleri tek tek dolaşmadan atla.
       const end = t >= openUntil ? now : Math.min(mid, now);
       const r = simulate(b, t, end, openUntil, bal(g, acc.reserve(b.id, 'urun')), newId);
-      postSale(g, b, r.revenue, end - 1, newId);
+      const got = postSale(g, b, r.revenue, end - 1, newId);
+      staff.customers += r.customers; staff.revenue += r.revenue; staff.profit += got.profit; staff.exp += got.exp;
+      if (g.events) { g.events.delivered += r.delivered; g.events.upgraded += r.upgraded; }
       if (r.purchases) post(g, end - 1, newId(), 'urun_alimi', 'normal_oyun', b.id, [[acc.reserve(b.id, 'urun'), -r.purchases], ['sys:tedarikci', r.purchases]]);
       accrue(g, b, 'kira', r.rent, end - 1, newId);
       accrue(g, b, 'personel', r.wages, end - 1, newId);
@@ -198,17 +210,16 @@ function settleSegment(g: Aggregate, now: number, newId: NewId, present: boolean
       if (end >= mid) closeDay(g, b, mid - 1, newId);
       t = end;
     }
-    if (jobRevenue) {
-      postSale(g, b, jobRevenue, now, newId);
-      addDay(g, b, now, { customers: job!.customers });
-      b.service += (1 - b.service) * 0.01 * job!.customers;
+    if (staff.revenue) g.gains?.push({ id: newId(), businessId: b.id, by: 'personel', type: 'serve', ...staff });
+    for (const j of mine) {
+      const got = j.type === 'serve' ? postSale(g, b, j.revenue, now, newId) : { profit: 0, exp: 0 };
+      if (j.type === 'serve') { addDay(g, b, now, { customers: j.customers }); b.service += (1 - b.service) * 0.01 * j.customers; p.served += j.customers; }
+      if (j.type === 'shelve') p.shelved++;
+      g.gains?.push({ id: j.id, businessId: b.id, by: 'sen', type: j.type, customers: j.customers, revenue: j.revenue, ...got });
     }
     payDue(g, b, now, newId);
   }
-  if (job) {
-    if (job.type === 'serve') p.served += job.customers; else p.shelved++;
-    g.job = null;
-  }
+  if (done.length) g.jobs = g.jobs.filter((j) => j.endAt > now);
   if (present) {
     if (now - p.lastSeen <= PRESENCE_MS) p.playMs = (p.playMs ?? 0) + now - p.lastSeen;
     p.lastSeen = now;
@@ -244,6 +255,15 @@ const roleOf = (v: unknown) => {
 };
 export const validName = text;
 
+/** İşler birbirini kilitlemez: satış kasa sayısı kadar, raf ve temizlik işletme başına birer tane. */
+const startJob = (g: Aggregate, b: Business, type: JobType, now: number, newId: NewId, j: { customers?: number; revenue?: number; items?: { product: string; qty: number }[] } = {}) => {
+  const job = { id: newId(), businessId: b.id, type, startAt: now, endAt: now + MANUAL_MS[type], customers: 0, revenue: 0, items: [], ...j };
+  g.jobs.push(job);
+  return { jobId: job.id, endAt: job.endAt };
+};
+const freeFor = (g: Aggregate, b: Business, type: JobType) => {
+  if (g.jobs.filter((j) => j.businessId === b.id && j.type === type).length >= (type === 'serve' ? registers(b.level) : 1)) throw new GameError('JOB_RUNNING', 409);
+};
 type Args = Record<string, unknown>;
 type Action = (g: Aggregate, a: Args, now: number, newId: NewId) => unknown;
 
@@ -278,7 +298,7 @@ export const ACTIONS: Record<string, Action> = {
       id, name, sector: s.id, districtId: loc.district.id, level: 1, createdAt: now, opensAt,
       upgradeTo: null, upgradeStartAt: null, upgradeEndAt: null, upgradeCost: 0, simAt: now,
       rentCoef: co.rent, demandCoef: co.demand, leadCoef: co.lead, cityId: loc.city.id,
-      queue: 8, satisfaction: 3.5, service: 0.8, demandLevel: n === 0 ? 2.2 : 0.8, serveCarry: 0, shelveCarry: 0, rentRem: 0, wageRem: 0,
+      clean: 1, queue: 8, satisfaction: 3.5, service: 0.8, demandLevel: n === 0 ? 2.2 : 0.8, serveCarry: 0, shelveCarry: 0, rentRem: 0, wageRem: 0,
       cumRevenue: 0, invested: total - DEPOSIT - stockCost, autoOrder: true, rentDueAt: opensAt + PERIOD, wageDueAt: opensAt + PERIOD,
       staff: [], trainings: [], stock, orders: [],
     });
@@ -287,7 +307,7 @@ export const ACTIONS: Record<string, Action> = {
 
   serve(g, a, now, newId) {
     const b = openBiz(g, String(a.businessId), now);
-    if (g.job) throw new GameError('JOB_RUNNING', 409);
+    freeFor(g, b, 'serve');
     const s = sectorOf(b.sector);
     const n = Math.min(manualBatch(b.level), Math.floor(b.queue));
     if (n < 1) throw new GameError('NO_CUSTOMER', 409);
@@ -308,13 +328,12 @@ export const ACTIONS: Record<string, Action> = {
     if (!served) throw new GameError('SHELF_EMPTY', 409);
     for (const l of b.stock) l.carry = Math.min(l.carry, 1);
     b.queue -= served;
-    g.job = { id: newId(), businessId: b.id, type: 'serve', startAt: now, endAt: now + MANUAL_SERVE_MS, customers: served, revenue, items };
-    return { endAt: g.job.endAt };
+    return startJob(g, b, 'serve', now, newId, { customers: served, revenue, items });
   },
 
   shelve(g, a, now, newId) {
     const b = openBiz(g, String(a.businessId), now);
-    if (g.job) throw new GameError('JOB_RUNNING', 409);
+    freeFor(g, b, 'shelve');
     const s = sectorOf(b.sector);
     const items = [];
     for (const x of s.products) {
@@ -323,8 +342,15 @@ export const ACTIONS: Record<string, Action> = {
       if (qty > 0) { l.depot -= qty; items.push({ product: x.id, qty }); }
     }
     if (!items.length) throw new GameError(b.stock.some((l) => l.depot > 0) ? 'SHELF_FULL' : 'DEPOT_EMPTY', 409);
-    g.job = { id: newId(), businessId: b.id, type: 'shelve', startAt: now, endAt: now + MANUAL_SHELVE_MS, customers: 0, revenue: 0, items };
-    return { endAt: g.job.endAt };
+    return startJob(g, b, 'shelve', now, newId, { items });
+  },
+
+  /** Temizlik para kazandırmaz; memnuniyeti ve gelecek müşteriyi etkiler. */
+  clean(g, a, now, newId) {
+    const b = openBiz(g, String(a.businessId), now);
+    freeFor(g, b, 'clean');
+    if (b.clean > 0.95) throw new GameError('ALREADY_CLEAN', 409);
+    return startJob(g, b, 'clean', now, newId);
   },
 
   /** Ürün siparişi: önce ürün rezervi, yetmezse kasa (stok sermayesi). */
@@ -366,6 +392,7 @@ export const ACTIONS: Record<string, Action> = {
     const b = openBiz(g, String(a.businessId), now);
     notInArrears(g, b);
     const role = roleOf(a.role), stars = int(a.stars, 1, 5), count = int(a.count, 1, 500);
+    if (playerLevel(g.player) < roleLevel(role)) throw new GameError('LEVEL_LOCKED', 403, { level: roleLevel(role), feature: role, key: `role.${role}` });
     if (playerLevel(g.player) < STAR_LEVEL[stars]) throw new GameError('LEVEL_LOCKED', 403, { level: STAR_LEVEL[stars], feature: `${stars} yıldızlı personel`, key: 'err.starStaff', n: stars });
     if (totalHeads(b) + count > SLOTS[b.level - 1]) throw new GameError('NO_SLOT', 409);
     const cost = hireCost(sectorOf(b.sector), b.level, role, stars) * count;
@@ -477,7 +504,7 @@ export function view(g: Aggregate, now: number, live = true) {
       maxBusinesses: maxBusinesses(exp.level),
     },
     balances: { usd: bal(g, acc.usd(p.id)), gold: bal(g, acc.gold(p.id)), gem: bal(g, acc.gem(p.id)) },
-    job: g.job,
+    jobs: g.jobs, gains: g.gains ?? [], away: g.away ?? null,
     quests: QUESTS.filter((q) => !p.claimed.includes(q.id)).map((q) => ({ ...q, progress: questProgress(g, q) })),
     businesses: g.businesses.map((b) => {
       const s = sectorOf(b.sector);
@@ -485,7 +512,7 @@ export function view(g: Aggregate, now: number, live = true) {
       return {
         id: b.id, name: b.name, sector: b.sector, districtId: b.districtId, cityId: b.cityId ?? districtOf(b.districtId).city.id, leadMs: leadMs(b.level, b.leadCoef), level: b.level, opensAt: b.opensAt,
         upgrade: b.upgradeEndAt === null ? null : { to: b.upgradeTo!, startAt: b.upgradeStartAt!, endAt: b.upgradeEndAt, cost: b.upgradeCost },
-        queue: b.queue, queueCap: queueCap(s, b.level), satisfaction: b.satisfaction, demandRate: demandRate(b), serveRate: serveRate(b),
+        queue: b.queue, queueCap: queueCap(s, b.level), registers: registers(b.level), clean: b.clean, satisfaction: b.satisfaction, demandRate: demandRate(b), serveRate: serveRate(b),
         rentRate: rentRate(b), wageRate: wageRate(b), revenueCap: Math.round(revenueCap(s, b.level)), rentCoef: b.rentCoef,
         autoOrder: b.autoOrder, staff: b.staff, trainings: b.trainings, slots: SLOTS[b.level - 1], heads: totalHeads(b),
         stock: b.stock.map((l) => {
@@ -504,7 +531,7 @@ export type BusinessView = GameState['businesses'][number];
 
 /** Okuma isteğinde yazmaya değecek bir şey var mı? */
 export function needsSettle(g: Aggregate, now: number) {
-  if (g.job && g.job.endAt <= now) return true;
-  return g.businesses.some((b) => now - b.simAt >= 30_000 || (b.upgradeEndAt ?? Infinity) <= now || (b.opensAt > b.simAt && b.opensAt <= now) || b.orders.some((o) => o.arriveAt <= now) || b.trainings.some((t) => t.endAt <= now));
+  if (g.jobs.some((j) => j.endAt <= now)) return true;
+  return g.businesses.some((b) => now - b.simAt >= 15_000 || (b.upgradeEndAt ?? Infinity) <= now || (b.opensAt > b.simAt && b.opensAt <= now) || b.orders.some((o) => o.arriveAt <= now) || b.trainings.some((t) => t.endAt <= now));
 }
 export { applyEvents, emptyResult };

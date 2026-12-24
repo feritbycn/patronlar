@@ -8,3 +8,4 @@ backups/
 !client/android/app/deneme.keystore
 ilk.txt
 y.json
+__pycache__/

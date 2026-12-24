@@ -11,7 +11,7 @@ const orNull = (v: unknown) => (v === null ? null : num(v));
 /** [sütun, alan] eşlemesi: kayıt ve okuma tek listeden üretilir. */
 const BIZ: [string, keyof Business][] = [
   ['level', 'level'], ['opens_at', 'opensAt'], ['upgrade_to', 'upgradeTo'], ['upgrade_start_at', 'upgradeStartAt'], ['upgrade_end_at', 'upgradeEndAt'],
-  ['upgrade_cost', 'upgradeCost'], ['sim_at', 'simAt'], ['rent_coef', 'rentCoef'], ['demand_coef', 'demandCoef'], ['lead_coef', 'leadCoef'], ['queue', 'queue'],
+  ['upgrade_cost', 'upgradeCost'], ['sim_at', 'simAt'], ['rent_coef', 'rentCoef'], ['demand_coef', 'demandCoef'], ['lead_coef', 'leadCoef'], ['queue', 'queue'], ['clean', 'clean'],
   ['satisfaction', 'satisfaction'], ['service', 'service'], ['demand_level', 'demandLevel'], ['serve_carry', 'serveCarry'], ['shelve_carry', 'shelveCarry'],
   ['rent_rem', 'rentRem'], ['wage_rem', 'wageRem'], ['cum_revenue', 'cumRevenue'], ['invested', 'invested'], ['created_at', 'createdAt'],
   ['rent_due_at', 'rentDueAt'], ['wage_due_at', 'wageDueAt'],
@@ -32,7 +32,7 @@ export async function loadPlayer(c: pg.PoolClient, id: string): Promise<Aggregat
   const tr = await q(`SELECT * FROM training WHERE ${own} ORDER BY end_at`);
   const stock = await q(`SELECT * FROM stock WHERE ${own}`);
   const orders = await q(`SELECT * FROM stock_order WHERE ${own} ORDER BY arrive_at`);
-  const job = (await q('SELECT * FROM manual_job WHERE player_id=$1'))[0];
+  const jobs = await q('SELECT * FROM manual_job WHERE player_id=$1 ORDER BY end_at, id');
   const accounts = await q('SELECT id, balance FROM account WHERE player_id=$1');
   const claims = await q('SELECT quest_id FROM quest_claim WHERE player_id=$1');
   return {
@@ -49,7 +49,7 @@ export async function loadPlayer(c: pg.PoolClient, id: string): Promise<Aggregat
       stock: stock.filter((x) => x.business_id === r.id).map((x) => ({ product: x.product, shelf: num(x.shelf), depot: num(x.depot), carry: x.carry })),
       orders: orders.filter((x) => x.business_id === r.id).map((x) => ({ id: x.id, product: x.product, qty: num(x.qty), cost: num(x.cost), arriveAt: num(x.arrive_at) })),
     })) as unknown as Business[],
-    job: job ? { id: job.id, businessId: job.business_id, type: job.type, startAt: num(job.start_at), endAt: num(job.end_at), customers: job.customers, revenue: num(job.revenue), items: job.items } : null,
+    jobs: jobs.map((j) => ({ id: j.id, businessId: j.business_id, type: j.type, startAt: num(j.start_at), endAt: num(j.end_at), customers: j.customers, revenue: num(j.revenue), items: j.items })),
     accounts: Object.fromEntries(accounts.map((a) => [a.id, num(a.balance)])),
     newTx: [], dayDelta: [],
   };
@@ -91,11 +91,9 @@ export async function savePlayer(c: pg.PoolClient, g: Aggregate, before: Aggrega
       for (const o of b.orders) await c.query('INSERT INTO stock_order VALUES ($1,$2,$3,$4,$5,$6)', [o.id, b.id, o.product, o.qty, o.cost, o.arriveAt]);
     }
   }
-  if (before?.job?.id !== g.job?.id) {
-    await c.query('DELETE FROM manual_job WHERE player_id=$1', [id]);
-    const j = g.job;
-    if (j) await c.query('INSERT INTO manual_job VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, j.id, j.businessId, j.type, j.startAt, j.endAt, j.customers, j.revenue, JSON.stringify(j.items)]);
-  }
+  const old = before?.jobs ?? [], gone = old.filter((j) => !g.jobs.some((x) => x.id === j.id));
+  if (gone.length) await c.query('DELETE FROM manual_job WHERE id = ANY($1::uuid[])', [gone.map((j) => j.id)]);
+  for (const j of g.jobs) if (!old.some((x) => x.id === j.id)) await c.query('INSERT INTO manual_job VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, j.id, j.businessId, j.type, j.startAt, j.endAt, j.customers, j.revenue, JSON.stringify(j.items)]);
   for (const [a, v] of Object.entries(g.accounts))
     if (before?.accounts[a] !== v) await c.query('INSERT INTO account VALUES ($1,$2,$3) ON CONFLICT (id) DO UPDATE SET balance=EXCLUDED.balance', [a, id, v]);
   for (const t of g.newTx) {

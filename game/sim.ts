@@ -1,12 +1,12 @@
 import {
-  EFF, HOUR, OFFLINE_H, QUALITY, ROLE_POWER, customersCap, depotCap, equip, leadMs, managersNeeded, productCost, queueCap,
+  CLEAN_H, CLEAN_MIN, DEMAND_F, EFF, HOUR, OFFLINE_H, QUALITY, ROLE_POWER, customersCap, depotCap, equip, leadMs, managersNeeded, productCost, queueCap,
   rentPerHour, sectorOf, shelfCap, tierOf, unitsPerCustomer, wagePerHour, CAPACITY, type Role,
 } from './config.ts';
 import type { Business } from './types.ts';
 
 export interface SimResult {
   revenue: number; rent: number; wages: number; purchases: number; customers: number; lost: number;
-  orderedCount: number; upgraded: number;
+  orderedCount: number; upgraded: number; delivered: number;
 }
 const STEP = 60_000;
 
@@ -26,7 +26,7 @@ export const rentRate = (b: Business) => rentPerHour(sectorOf(b.sector), b.level
 /** Saatte gelen müşteri. */
 export function demandRate(b: Business) {
   const s = sectorOf(b.sector);
-  return customersCap(s, b.level) * 1.1 * b.demandCoef * (0.55 + 0.15 * (b.satisfaction - 1)) * b.demandLevel;
+  return customersCap(s, b.level) * 1.1 * b.demandCoef * (0.55 + 0.15 * (b.satisfaction - 1)) * b.demandLevel * DEMAND_F;
 }
 /** Kasiyerlerin saatte hizmet edebileceği müşteri. */
 export function serveRate(b: Business) {
@@ -46,7 +46,7 @@ export function offlineCapMs(b: Business) {
 
 /** Zamanı gelen teslimat, eğitim ve geliştirmeleri uygular. */
 export function applyEvents(b: Business, t: number, r: SimResult) {
-  for (const o of b.orders) if (o.arriveAt <= t) b.stock.find((x) => x.product === o.product)!.depot += o.qty;
+  for (const o of b.orders) if (o.arriveAt <= t) { b.stock.find((x) => x.product === o.product)!.depot += o.qty; r.delivered++; }
   b.orders = b.orders.filter((o) => o.arriveAt > t);
   for (const tr of b.trainings) if (tr.endAt <= t) addStaff(b, tr.role, tr.toStars, tr.count);
   b.trainings = b.trainings.filter((x) => x.endAt > t);
@@ -69,7 +69,7 @@ export function addStaff(b: Business, role: Role, stars: number, count: number) 
 const nextEvent = (b: Business) =>
   Math.min(b.upgradeEndAt ?? Infinity, ...b.orders.map((o) => o.arriveAt), ...b.trainings.map((t) => t.endAt));
 
-export const emptyResult = (): SimResult => ({ revenue: 0, rent: 0, wages: 0, purchases: 0, customers: 0, lost: 0, orderedCount: 0, upgraded: 0 });
+export const emptyResult = (): SimResult => ({ revenue: 0, rent: 0, wages: 0, purchases: 0, customers: 0, lost: 0, orderedCount: 0, upgraded: 0, delivered: 0 });
 
 /**
  * İşletmeyi from→to aralığında ilerletir. İşletme yalnız openUntil'e kadar açıktır;
@@ -141,7 +141,9 @@ export function simulate(b: Business, from: number, to: number, openUntil: numbe
       if (served + lost > 0) b.service += (served / (served + lost) - b.service) * (1 - Math.exp(-h / 3));
       const cashiers = headcount(b, 'kasa');
       const q = cashiers ? b.staff.reduce((a, g) => a + (g.role === 'kasa' ? g.count * QUALITY[g.stars] : 0), 0) / cashiers : 0.9;
-      const target = 1 + 4 * (0.55 * b.service + 0.45 * q);
+      const full = customersCap(s, b.level), scrub = headcount(b, 'temizlik') ? s.k * equip(b.level) * power(b, 'temizlik') * ROLE_POWER.temizlik * h : 0;
+      b.clean = Math.max(CLEAN_MIN, Math.min(1, b.clean + (scrub - served) * ((1 - CLEAN_MIN) / (full * CLEAN_H))));
+      const target = 1 + 4 * (0.5 * b.service + 0.38 * q + 0.12 * b.clean);
       b.satisfaction += (target - b.satisfaction) * (1 - Math.exp(-h / 4));
       b.demandLevel += (1 - b.demandLevel) * (1 - Math.exp(-h / (b.demandLevel > 1 ? 2 : 10))); // açılış ilgisi hızlı söner
 

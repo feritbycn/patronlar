@@ -1,4 +1,4 @@
-import type { Role } from './config.ts';
+import type { JobType, Role } from './config.ts';
 
 export interface StaffGroup { role: Role; stars: number; count: number }
 export interface Training { id: string; role: Role; toStars: number; count: number; endAt: number }
@@ -14,6 +14,8 @@ export interface Business {
   rentCoef: number; demandCoef: number;
   /** Tedarik süresi katsayısı ve şehir; eski deneme kayıtlarında olmayabilir. */
   leadCoef?: number; cityId?: string;
+  /** Temizlik, 0.3–1. */
+  clean: number;
   queue: number; satisfaction: number; service: number; demandLevel: number;
   serveCarry: number; shelveCarry: number;
   rentRem: number; wageRem: number; // sent*ms kalanı, tam sayı
@@ -23,9 +25,13 @@ export interface Business {
   staff: StaffGroup[]; trainings: Training[]; stock: StockLine[]; orders: StockOrder[];
 }
 export interface Job {
-  id: string; businessId: string; type: 'serve' | 'shelve'; startAt: number; endAt: number;
+  id: string; businessId: string; type: JobType; startAt: number; endAt: number;
   customers: number; revenue: number; items: { product: string; qty: number }[];
 }
+/** Sunucuda kesinleşen kazanç; ekrandaki para animasyonu yalnız bundan üretilir. */
+export interface Gain { id: string; businessId: string; by: 'sen' | 'personel'; type: JobType; customers: number; revenue: number; profit: number; exp: number }
+/** Oyuncu yokken olanların özeti. */
+export interface Away { ms: number; customers: number; lost: number; revenue: number; expenses: number; extra: number; profit: number; delivered: number; upgraded: number; empty: { businessId: string; product: string }[] }
 export interface Player {
   id: string; name: string; company: string; logo: number; cityId: string; countryId?: string; createdAt: number; lastSeen: number;
   salesTotal: number; bonusExp: number;
@@ -46,10 +52,12 @@ export interface LedgerTx {
 }
 /** Bir oyuncunun tüm yazılabilir durumu. Store bunu tek işlemde kilitleyip kaydeder. */
 export interface Aggregate {
-  player: Player; businesses: Business[]; job: Job | null;
+  player: Player; businesses: Business[]; jobs: Job[];
   accounts: Record<string, number>;
   /** Bu işlemde oluşan yeni kayıtlar. */
   newTx: LedgerTx[]; dayDelta: DayStat[];
+  /** Son hesaplamanın sonuçları; kaydedilmez. */
+  gains?: Gain[]; away?: Away | null; events?: { delivered: number; upgraded: number };
 }
 export interface Store {
   create(agg: Aggregate): Promise<void>;

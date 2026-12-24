@@ -71,14 +71,14 @@ test('T1: aynı istek tekrar gönderilirse yeni para oluşmaz', async () => {
   assert.equal((await act(p, 'shelve', { businessId: p.biz }, key)).body.error, 'IDEMPOTENCY_CONFLICT');
   clock += 9_000;
   const s1 = (await act(p, 'sync')).body.state, s2 = (await act(p, 'sync')).body.state;
-  assert.equal(s1.player.salesTotal, a.body.state.job.revenue);
+  assert.equal(s1.player.salesTotal, a.body.state.jobs[0].revenue);
   assert.equal(s2.player.salesTotal, s1.player.salesTotal);
   await invariants();
 });
 
 test('T1: kira ve maaş ödeme gününde kasadan ikinci kez kesilmez', async () => {
   const p = await player();
-  await setLevel(p, 2);
+  await setLevel(p, 3);
   for (const role of ['kasa', 'reyon']) assert.equal((await act(p, 'hire', { businessId: p.biz, role, stars: 2, count: 1 })).status, 200);
   const start = clock;
   while (clock < start + 31 * G.DAY) { clock += 3 * G.HOUR; assert.equal((await act(p, 'sync')).status, 200); }
@@ -87,6 +87,74 @@ test('T1: kira ve maaş ödeme gününde kasadan ikinci kez kesilmez', async () 
     assert.ok((await sum('odeme_' + k, 'sys:' + k)) > 0);
     assert.equal(await sum('odeme_' + k, '%:usd'), 0);
   }
+  await invariants();
+});
+
+test('Canlı işletme: hizmet 1 saniye sürer, işler birbirini kilitlemez, kazanç bir kez ve doğru bölünerek bildirilir', async () => {
+  const p = await player();
+  const a = (await act(p, 'serve', { businessId: p.biz })).body;
+  assert.equal(a.result.endAt - a.state.serverNow, 1_000);
+  assert.equal((await act(p, 'shelve', { businessId: p.biz })).status, 200, 'raf, hizmet sürerken başlar');
+  assert.equal((await act(p, 'serve', { businessId: p.biz })).body.error, 'JOB_RUNNING');
+  assert.equal((await act(p, 'clean', { businessId: p.biz })).body.error, 'ALREADY_CLEAN');
+  assert.equal((await call('GET', '/api/state', p.token)).body.state.gains.length, 0, 'iş bitmeden kazanç yok');
+  clock += 1_600;
+  const s = (await call('GET', '/api/state', p.token)).body.state, g = s.gains.find((x: G.Gain) => x.type === 'serve');
+  assert.equal(s.gains.length, 2); assert.equal(s.jobs.length, 0);
+  assert.equal(g.id, a.result.jobId); assert.equal(g.revenue, a.state.jobs[0].revenue); assert.equal(g.profit, Math.floor(g.revenue / 5)); assert.equal(g.by, 'sen');
+  assert.equal(s.balances.usd - a.state.balances.usd, g.profit);
+  assert.equal((await call('GET', '/api/state', p.token)).body.state.gains.length, 0, 'aynı kazanç ikinci kez bildirilmez');
+  // Hızlı dokunma: gelen müşteriden fazlasına satış yapılamaz.
+  let sold = 0; const t0 = clock;
+  for (let i = 0; i < 120; i++) { if ((await act(p, 'serve', { businessId: p.biz })).status === 200) sold++; clock += 1_050; }
+  assert.ok(sold <= 10 + (a.state.businesses[0].demandRate * (clock - t0)) / G.HOUR + 1, `${sold} satış`);
+  await invariants();
+});
+
+test('Çoklu kasa: kademe büyüyünce aynı anda birden çok müşteri; fazlası reddedilir', async () => {
+  const p = await player();
+  await setLevel(p, 10); await pool.query('UPDATE business SET level=11, queue=60 WHERE id=$1', [p.biz]);
+  const r = await Promise.all(Array.from({ length: 5 }, () => act(p, 'serve', { businessId: p.biz })));
+  assert.equal(r.filter((x) => x.status === 200).length, 2);
+  assert.equal((await pool.query('SELECT 1 FROM manual_job WHERE player_id=$1', [p.id])).rowCount, 2);
+  clock += 1_100; const s = (await act(p, 'sync')).body.state;
+  assert.equal(s.gains.filter((x: G.Gain) => x.by === 'sen').length, 2);
+  await invariants();
+});
+
+test('Temizlik: müşteriyle kirlenir, elle veya görevliyle temizlenir, memnuniyeti etkiler', async () => {
+  const p = await player();
+  await setLevel(p, 5); await grant(p, 50_000_00);
+  assert.equal((await act(p, 'hire', { businessId: p.biz, role: 'kasa', stars: 3, count: 1 })).status, 200);
+  await pool.query('UPDATE business SET clean=0.4 WHERE id=$1', [p.biz]);
+  assert.equal((await act(p, 'clean', { businessId: p.biz })).status, 200);
+  clock += 1_600; assert.ok((await act(p, 'sync')).body.state.businesses[0].clean > 0.99);
+  const run = (clean: number, cleaner: boolean) => { const b = structuredClone(base); b.clean = clean; if (cleaner) b.staff.push({ role: 'temizlik', stars: 3, count: 1 }); G.simulate(b, 0, 6 * G.HOUR, Infinity, 1e9, randomUUID); return b; };
+  let base!: G.Business; await store.withPlayer(p.id, (g) => { base = structuredClone(g.businesses[0]); base.simAt = 0; base.opensAt = 0; for (const l of base.stock) l.shelf = 1e6; });
+  assert.ok(run(1, false).clean < 0.95); assert.ok(run(1, true).clean > 0.99); assert.ok(run(0.3, true).satisfaction > run(0.3, false).satisfaction);
+});
+
+test('Görev seviyeleri: kilitli görev alınamaz, önceden alınmış çalışan korunur', async () => {
+  const p = await player(); await setLevel(p, 2);
+  const r = await act(p, 'hire', { businessId: p.biz, role: 'mudur', stars: 1, count: 1 });
+  assert.equal(r.body.error, 'LEVEL_LOCKED'); assert.equal(r.body.data.level, G.roleLevel('mudur'));
+  await pool.query("INSERT INTO staff_group VALUES ($1,'mudur',1,1)", [p.biz]);
+  clock += G.HOUR; assert.equal((await act(p, 'sync')).body.state.businesses[0].staff.length, 1);
+});
+
+test('Dönüş özeti: rakamlar günlük rapor ve defterle aynı, yalnız bir kez gelir', async () => {
+  const p = await player(); await setLevel(p, 3); await grant(p, 5_000_00);
+  for (const role of ['kasa', 'reyon']) assert.equal((await act(p, 'hire', { businessId: p.biz, role, stars: 2, count: 1 })).status, 200);
+  await act(p, 'order', { businessId: p.biz, items: [{ product: 'gida', qty: 100 }] });
+  const before = (await act(p, 'sync')).body.state, r0 = (await call('GET', '/api/report?days=2', p.token)).body.days;
+  assert.equal(before.away, null);
+  clock += 5 * G.HOUR;
+  const s = (await call('GET', '/api/state', p.token)).body.state, a = s.away, r1 = (await call('GET', '/api/report?days=2', p.token)).body.days;
+  const sum = (d: G.DayStat[], k: 'revenue' | 'profit' | 'customers' | 'extra') => d.reduce((x, y) => x + y[k], 0);
+  assert.ok(a.customers > 0); assert.equal(a.ms, 5 * G.HOUR); assert.equal(a.delivered, 1); assert.equal(s.gains.length, 0);
+  assert.equal(a.revenue, sum(r1, 'revenue') - sum(r0, 'revenue')); assert.equal(a.customers, sum(r1, 'customers') - sum(r0, 'customers'));
+  assert.equal(a.expenses + a.profit + a.extra, a.revenue); assert.equal(a.profit, s.balances.usd - before.balances.usd);
+  assert.equal((await call('GET', '/api/state', p.token)).body.state.away, null);
   await invariants();
 });
 

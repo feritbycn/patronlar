@@ -61,3 +61,6 @@ Oyunda karşılığı olduğu hâlde bu sürüme girmeyenler:
 - Hesap yedeği/geri yükleme ve hesap devri; test sunucusuna temizlenmiş hesap kopyası
 - Panelden görsel dosyası yükleme (sektör ve rozetler hazır görsellerden seçilir)
 - Panel içinden geri yükleme, İngilizce arayüz (sözlük altyapısı `admin/src/lib.tsx`)
+
+## Canlı işletme ayarları
+Ekonomi > Canlı işletme: müşteri geliş çarpanı, elle hizmet / raf / temizlik süresi (en az 0,5 sn), kademeye göre kasa sayısı, sahneyi kapatma, duvardaki sponsor panosu ve ekrandaki en çok müşteri. Personel sekmesinde yıldız verimi ve görevlerin açıldığı seviye vardır. Bunlar da diğer ekonomi ayarları gibi önizlenir, gerekçeyle yayımlanır, sürümlenir ve geriye dönük işlemez.

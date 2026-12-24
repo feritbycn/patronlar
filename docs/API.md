@@ -38,3 +38,9 @@ Yönetim API'si `/admin/api` altında ayrı çerezli oturumla çalışır; ayrı
 | `GET /api/sponsors?city=` | O şehirde yayındaki sponsorlar |
 
 İstemci `x-lang` başlığı gönderir. `openBusiness` başka şehirde seviye 15, başka ülkede seviye 50 ister.
+
+## 0.5.0 değişiklikleri
+- Durum yanıtında `job` yerine `jobs` (süren işler). `serve` işletme başına kasa sayısı kadar, `shelve` ve `clean` birer tane aynı anda sürer.
+- `gains`: bu yanıtta kesinleşen kazançlar (`by`, `type`, `customers`, `revenue`, `profit`, `exp`). Her kazanç bir kez bildirilir; para animasyonu yalnız bundan üretilir.
+- `away`: 15 dakikadan uzun aradan sonraki ilk yanıtta özet, diğerlerinde `null`.
+- Yeni eylem: `POST /api/actions/clean`. İşletmede yeni alanlar: `clean` (0,3–1), `registers`.

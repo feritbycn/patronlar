@@ -7,8 +7,9 @@ import { t } from './i18n.ts';
 
 /** Tek dosyalık deneme sürümünde görseller sayfaya gömülüdür. */
 const EMBED = (globalThis as { __PS_ASSETS?: Record<string, string> }).__PS_ASSETS;
+export const asset = (id: string) => EMBED?.[id] ?? `./assets/${id}.webp`;
 export const Img = ({ id, alt = '', size, className }: { id: string; alt?: string; size?: number; className?: string }) => (
-  <img src={EMBED?.[id] ?? `./assets/${id}.webp`} alt={alt} width={size} height={size} className={className} draggable={false} />
+  <img src={asset(id)} alt={alt} width={size} height={size} className={className} draggable={false} />
 );
 /** Paketteki yükseltme zinciri markete özeldir; diğer sektörler 4. kademeye kadar kendi binasını korur. */
 export const bizArt = (sector: string, level: number) => { const k = tierOf(level), art = sectorOf(sector).art; return k >= 4 || art === 'chain' ? `b0${k + 1}` : art; };
@@ -34,9 +35,9 @@ export function Stepper({ v, set, min = 1, max, label }: { v: number; set: (n: n
     {max > 5 && <button type="button" className="max" onClick={() => set(max)}>{t('c.max')}</button>}
   </div>;
 }
-export function Page({ title, children, back }: { title: string; children: ReactNode; back?: boolean }) {
+export function Page({ title, children, back, tight }: { title: string; children: ReactNode; back?: boolean; tight?: boolean }) {
   const g = useGame();
-  return <section className="page"><header className="ph">{back && <button type="button" className="ic" onClick={g.back} aria-label={t('c.back')}><ChevronLeft className="flip" /></button>}<h1>{title}</h1></header>{children}</section>;
+  return <section className={`page ${tight ? 'tight' : ''}`}><header className="ph">{back && <button type="button" className="ic" onClick={g.back} aria-label={t('c.back')}><ChevronLeft className="flip" /></button>}<h1>{title}</h1></header>{children}</section>;
 }
 export function Sheet({ children, close, label, full }: { children: ReactNode; close: () => void; label: string; full?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);

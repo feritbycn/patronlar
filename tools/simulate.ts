@@ -97,7 +97,7 @@ function play(pr: Profile, sector: string) {
           const b = g.businesses[0];
           const low = b.stock.some((l) => l.shelf < 6 && l.depot > 0);
           const did = low ? act('shelve', { businessId: b.id }) : act('serve', { businessId: b.id });
-          now += did ? 11_000 : 15_000;
+          now += did ? 2_500 : 12_000;
         } else now += 60_000;
         if (++k % 12 === 0) manage();
         if (!firstMinutes && now - START - pr.sessions[0] * G.HOUR > 10 * 60_000) firstMinutes = `ilk 10 dk: ciro ${usd(g.player.salesTotal)}, seviye ${G.playerLevel(g.player)}`;

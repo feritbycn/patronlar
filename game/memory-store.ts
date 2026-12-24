@@ -21,7 +21,7 @@ export class MemoryStore implements Store {
       if (!row) this.dayRows.set(k, { ...d });
       else for (const f of ['revenue', 'profit', 'rent', 'wages', 'extra', 'fund', 'customers', 'lost'] as const) row[f] += d[f];
     }
-    g.newTx = []; g.dayDelta = [];
+    g.newTx = []; g.dayDelta = []; g.gains = []; g.away = null;
     this.aggs.set(id, g);
     this.onSave?.();
   }

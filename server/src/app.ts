@@ -30,7 +30,7 @@ export async function buildApp(o: AppOpts) {
   });
   await app.register(helmet, { crossOriginResourcePolicy: { policy: 'cross-origin' },  contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], imgSrc: ["'self'", 'data:'], styleSrc: ["'self'", "'unsafe-inline'"], connectSrc: ["'self'"], upgradeInsecureRequests: null } } });
   await app.register(cors, { origin: o.origins ?? [], methods: ['GET', 'POST'], allowedHeaders: ['x-lang', 'authorization', 'content-type', 'idempotency-key', 'x-app-version'] });
-  await app.register(rateLimit, { max: o.rateMax ?? 240, timeWindow: 60_000,
+  await app.register(rateLimit, { max: o.rateMax ?? 600, timeWindow: 60_000,
     // Soketle bağlanan hostinglerde adres boş gelebilir; o zaman oturuma göre say.
     // Oturumlu istekler oturuma göre sayılır: aynı mobil operatör adresini paylaşan oyuncular birbirini kilitlemez. Giriş ve panel hep adrese göre.
     keyGenerator: (r) => (r.url.startsWith('/api/') && !r.url.startsWith('/api/auth/') ? r.headers.authorization : undefined) ?? r.ip ?? r.headers.authorization ?? 'yerel',

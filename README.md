@@ -1,4 +1,4 @@
-# Patronlar Savaşı 0.4.0
+# Patronlar Savaşı 0.5.0
 
 Sürüm notları: [docs/SURUMLER.md](docs/SURUMLER.md). Şartnamenin 1–4. aşamalarının oynanabilir çekirdeği. Kapsam, sapmalar ve eksikler: [docs/DURUM.md](docs/DURUM.md).
 
@@ -11,7 +11,8 @@ Sürüm notları: [docs/SURUMLER.md](docs/SURUMLER.md). Şartnamenin 1–4. aşa
 | `deploy/` | Docker Compose, Caddy (HTTPS), yedekleme |
 | `game/i18n/` | Çeviri dosyaları (tr, en, de, fr, es, ar) |
 | `client/public/geo/`, `flags/` | Ülke haritaları ve bayraklar ([docs/HARITA.md](docs/HARITA.md)) |
-| `tools/` | Denge simülasyonu, harita ve görsel hazırlama |
+| `client/src/scene/` | Canlı dükkân: yerleşim, yol bulma, canlandırma |
+| `tools/` | Denge simülasyonu, harita ve görsel hazırlama. `tools/sprites/` sahne görsellerini Blender ile üretir; bütün modeller bu projede özgün olarak kuruldu |
 
 ## Bilgisayarda çalıştırma
 Node 22+ ve PostgreSQL 16 gerekir.

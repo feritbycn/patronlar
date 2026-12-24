@@ -2,14 +2,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
-import { FEATURES, titleOf, type GameError, type GameState } from '@ps/game';
+import { FEATURES, titleOf, type Away, type GameError, type GameState } from '@ps/game';
 import { startLang, t, useLang } from './i18n.ts';
-import { local } from './local.ts';
 import { CityPage, MapPage } from './Places.tsx';
 import { APP_VERSION, api } from './api.ts';
 import { Blocked, Bell, type Block } from './Notice.tsx';
-import { GameCtx, useGame, type Ctx, type Route, type Tab } from './ctx.tsx';
-import { dur, errText, featInfo, featName, money, num, pct, short, titleName } from './fmt.ts';
+import { GameCtx, tellGains, useGame, type Ctx, type Route, type Tab } from './ctx.tsx';
+import { dur, errText, featInfo, featName, join, money, num, productName, short, titleName } from './fmt.ts';
 import { Btn, Img, Logo, Row, Sheet } from './ui.tsx';
 import { Company, Login, NewBusiness } from './Start.tsx';
 import { Businesses, Home, LockedPage } from './Home.tsx';
@@ -29,19 +28,17 @@ function App() {
   const [sheet, setSheet] = useState<ReactNode | null>(null);
   const [toastMsg, setToast] = useState<{ m: string; bad?: boolean; k: number } | null>(null);
   const [net, setNet] = useState(true), [block, setBlock] = useState<Block | null>(null);
+  const line = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0);
   const skew = useRef(0), level = useRef(0), seq = useRef(0);
   const now = useCallback(() => Date.now() + skew.current, []);
   const toast = useCallback((m: string, bad?: boolean) => setToast({ m, bad, k: Date.now() }), []);
 
   const accept = useCallback((n: GameState) => {
     skew.current = n.serverNow - Date.now();
-    const key = 'ps.last.' + n.player.id;
-    if (level.current === 0) {
-      const old = JSON.parse(local.get(key) ?? 'null') as { at: number; sales: number } | null;
-      if (old && n.serverNow - old.at > 15 * 60_000 && n.player.salesTotal > old.sales) setSheet(<Welcome ms={n.serverNow - old.at} sales={n.player.salesTotal - old.sales} />);
-    } else if (n.player.level > level.current) setSheet(<LevelUp from={level.current} to={n.player.level} />);
+    tellGains(n.gains);
+    if (n.away && (n.away.customers || n.away.delivered || n.away.upgraded || n.away.lost)) setSheet(<Welcome a={n.away} />);
+    else if (level.current && n.player.level > level.current) setSheet(<LevelUp from={level.current} to={n.player.level} />);
     level.current = n.player.level;
-    local.set(key, JSON.stringify({ at: n.serverNow, sales: n.player.salesTotal }));
     setS(n); setNet(true);
   }, []);
   const fail = useCallback((e: GameError, quiet?: boolean) => {
@@ -53,7 +50,7 @@ function App() {
   }, [toast]);
   const refresh = useCallback(async () => {
     const my = seq.current;
-    try { const n = await api.state(); if (my === seq.current) accept(n); setPhase('play'); } catch (e) { fail(e as GameError, true); }
+    try { const n = await api.state(); if (my === seq.current) accept(n); else tellGains(n.gains); setPhase('play'); } catch (e) { fail(e as GameError, true); }
   }, [accept, fail]);
 
   useEffect(() => { void api.loadGeo().catch(() => {}); if (api.hasSession()) refresh(); else setPhase('login'); }, [refresh]);
@@ -66,13 +63,21 @@ function App() {
     document.addEventListener('visibilitychange', vis);
     return () => { clearInterval(i); document.removeEventListener('visibilitychange', vis); };
   }, [phase, refresh]);
-  useEffect(() => { if (!s?.job) return; const i = setTimeout(refresh, Math.max(0, s.job.endAt - now()) + 60); return () => clearTimeout(i); }, [s?.job?.id, refresh, now]);
+  // El işi bitince kazancı hemen al; arada yeni iş başlarsa onun yanıtı zaten getirir.
+  const next = s?.jobs.length ? Math.min(...s.jobs.map((j) => j.endAt)) : 0;
+  useEffect(() => { if (!next) return; const i = setTimeout(refresh, Math.max(0, next - now()) + 60); return () => clearTimeout(i); }, [next, s, refresh, now]);
   useEffect(() => { if (!toastMsg) return; const i = setTimeout(() => setToast(null), 4500); return () => clearTimeout(i); }, [toastMsg]);
 
   const act: Ctx['act'] = async (name, body = {}, ok) => {
-    if (busyRef.current) return false;
-    busyRef.current = true; setBusy(name); seq.current++;
-    try { accept((await api.action(name, body)).state); if (ok) toast(ok); return true; } catch (e) { fail(e as GameError); return false; } finally { busyRef.current = false; setBusy(null); }
+    // Hizmet, raf ve temizlik ekranı kilitlemez; istekler sırayla gider, en çok birkaçı bekler.
+    const quick = name === 'serve' || name === 'shelve' || name === 'clean';
+    if (quick ? waiting.current > 3 : busyRef.current) return false;
+    if (quick) waiting.current++; else { busyRef.current = true; setBusy(name); }
+    const run = line.current.then(async () => {
+      seq.current++;
+      try { accept((await api.action(name, body)).state); if (ok) toast(ok); return true; } catch (e) { const x = e as GameError; if (!quick || x.code !== 'JOB_RUNNING') fail(x); return false; } finally { seq.current++; if (quick) waiting.current--; else { busyRef.current = false; setBusy(null); } }
+    });
+    line.current = run; return run;
   };
   const route = stack[stack.length - 1];
   const go = (r: Route) => { setStack((x) => { const c = x[x.length - 1]; const same = (c.biz && c.biz === r.biz) || (c.page && c.page === r.page && c.city === r.city); return !r.biz && !r.page ? [r] : same ? [...x.slice(0, -1), r] : [...x, r]; }); if (!(route.biz && route.biz === r.biz)) window.scrollTo(0, 0); };
@@ -117,8 +122,9 @@ function LevelUp({ from, to }: { from: number; to: number }) {
   const badge = titleOf(to)[2]; const g = useGame(); const open = FEATURES.filter((f) => f.level > from && f.level <= to && f.ready);
   return <div className="lvlup"><Img id={`r${badge}`} size={150} /><h2>{t('c.levelN', { n: to })}</h2><p>{titleName(to)}</p>{open.map((f) => <Row key={f.id} k={featName(f)} v={t('c.unlocked')} sub={featInfo(f)} tone="good" />)}<Btn kind="gold" onClick={() => g.sheet(null)}>{t('c.ok')}</Btn></div>;
 }
-function Welcome({ ms, sales }: { ms: number; sales: number }) {
-  const g = useGame();
-  return <><h2>{t('wb.title')}</h2><Row k={t('wb.time')} v={dur(ms)} /><Row k={t('fin.revenue')} v={money(sales)} /><Row k={t('wb.profit', { v: pct(0.2) })} v={money(Math.floor(sales / 5))} tone="good" /><Btn onClick={() => g.sheet(null)}>{t('c.ok')}</Btn></>;
+function Welcome({ a }: { a: Away }) {
+  const g = useGame(), low = a.empty.flatMap((e) => { const b = g.s.businesses.find((x) => x.id === e.businessId); return b ? [`${productName(b.sector, e.product)} (${b.name})`] : []; });
+  return <><h2>{t('wb.title')}</h2><Row k={t('wb.time')} v={dur(a.ms)} /><Row k={t('wb.served')} v={num(a.customers)} sub={a.lost ? t('wb.lost', { n: num(a.lost) }) : undefined} /><Row k={t('fin.revenue')} v={money(a.revenue)} /><Row k={t('fin.must')} v={money(-a.expenses)} />{a.extra > 0 && <Row k={t('fin.over')} v={money(-a.extra)} tone="bad" />}<Row k={t('fin.net')} v={money(a.profit)} tone={a.profit < 0 ? 'bad' : 'good'} />
+    {a.delivered > 0 && <Row k={t('wb.delivered')} v={num(a.delivered)} />}{a.upgraded > 0 && <Row k={t('wb.upgraded')} v={num(a.upgraded)} />}{low.length > 0 && <Row k={t('wb.empty')} v={num(low.length)} sub={join(low.slice(0, 6))} tone="warn" />}<Btn onClick={() => g.sheet(null)}>{t('c.ok')}</Btn></>;
 }
 void startLang(api.langs).finally(() => createRoot(document.getElementById('root')!).render(<App />));

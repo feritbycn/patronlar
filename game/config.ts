@@ -2,7 +2,7 @@
  * Ekonomi yapılandırması. Para birimi: sanal dolar, tam sayı SENT.
  * Bir değer değişince CONFIG_VERSION artırılır; her defter kaydı bu sürümü taşır.
  */
-export const CONFIG_VERSION = '2026-12-24.2';
+export const CONFIG_VERSION = '2026-12-25.1';
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -117,12 +117,16 @@ export let UPGRADE_CANCEL_REFUND = 0.9;
 export const rentPerHour = (s: SectorCfg, level: number, coef: number) => Math.round((revenueCap(s, level) * 0.75 * s.shares.kira * coef) / 1000);
 
 /* ---------- Personel ---------- */
-export const ROLES = ['kasa', 'reyon', 'satinalma', 'mudur'] as const;
+export const ROLES = ['kasa', 'reyon', 'temizlik', 'satinalma', 'mudur'] as const;
 export type Role = (typeof ROLES)[number];
-export const EFF = [0, 0.55, 0.7, 0.85, 0.95, 1];
+/** Yıldıza göre verim: %60–100. */
+export let EFF = [0, 0.6, 0.7, 0.8, 0.9, 1];
 export const QUALITY = [0, 0.35, 0.5, 0.7, 0.88, 1];
 let WAGE_F = [0, 0.55, 0.75, 1, 1.25, 1.5];
 let HIRE_H = [0, 3, 5, 10, 20, 40];
+/** Görevlerin açıldığı oyuncu seviyesi, ROLES sırasıyla. Önceden alınmış çalışan etkilenmez. */
+export let ROLE_LEVEL = [2, 3, 4, 5, 8];
+export const roleLevel = (r: Role) => ROLE_LEVEL[ROLES.indexOf(r)];
 export let STAR_LEVEL = [0, 2, 2, 5, 12, 20];
 export let TRAIN_H = [0, 1, 2, 4, 8];
 let TRAIN_COST_H = [0, 6, 10, 16, 24];
@@ -131,7 +135,7 @@ export const wagePerHour = (s: SectorCfg, level: number, role: Role, stars: numb
 export const hireCost = (s: SectorCfg, level: number, role: Role, stars: number) => nice(wagePerHour(s, level, role, stars) * HIRE_H[stars]);
 export const trainCost = (s: SectorCfg, level: number, role: Role, from: number) => nice(wagePerHour(s, level, role, from + 1) * TRAIN_COST_H[from]);
 /** Bir kişi, bir kasiyer kapasitesinin kaç katı iş görür. */
-export const ROLE_POWER: Record<Role, number> = { kasa: 1, reyon: 1.5, satinalma: 8, mudur: 0 };
+export const ROLE_POWER: Record<Role, number> = { kasa: 1, reyon: 1.5, temizlik: 10, satinalma: 8, mudur: 0 };
 export const managersNeeded = (level: number) => Math.max(1, Math.ceil(SLOTS[level - 1] / 40));
 
 /* ---------- Stok ---------- */
@@ -146,8 +150,19 @@ export let OPENING_STOCK_H = 3;
 export const queueCap = (s: SectorCfg, level: number) => Math.max(10, Math.ceil(customersCap(s, level) / 12));
 
 /* ---------- El işi ---------- */
-export const MANUAL_SERVE_MS = 8_000;
-export const MANUAL_SHELVE_MS = 10_000;
+export type JobType = 'serve' | 'shelve' | 'clean';
+/** Hizmet, raf ve temizlik süresi (ms). Kazancı süre değil, gelen müşteri sayısı sınırlar. */
+export let MANUAL_MS: Record<JobType, number> = { serve: 1_000, shelve: 1_500, clean: 1_500 };
+/** Kademeye göre kasa sayısı; aynı anda bu kadar elle satış yapılabilir. */
+export let REGISTERS = [1, 1, 2, 3, 4, 5];
+export const registers = (level: number) => REGISTERS[tierOf(level)];
+/** Bütün işletmelerde müşteri geliş çarpanı. */
+export let DEMAND_F = 1;
+/** Temizlik 1 (temiz) ile bu taban arasındadır; bu kadar saatlik tam kapasite müşteri dükkânı tabana indirir. */
+export const CLEAN_MIN = 0.3;
+export const CLEAN_H = 6;
+/** Canlı sahne; parayı etkilemez. */
+export let SCENE = { on: true, maxPeople: 14, sponsors: true };
 export const manualBatch = (level: number) => 1 + tierOf(level) * 2;
 
 /* ---------- Şube ---------- */
@@ -220,6 +235,7 @@ const readTuning = () => ({
   startCash: START_CASH, deposit: DEPOSIT, profitPermille: PROFIT_PERMILLE, openingStockH: OPENING_STOCK_H, depotH: DEPOT_H, offlineH: OFFLINE_H,
   payback: PAYBACK_H, upHours: UP_HOURS, tierLevel: TIER_LEVEL, slots: SLOTS, cancelRefund: UPGRADE_CANCEL_REFUND,
   hireH: HIRE_H, starLevel: STAR_LEVEL, wageF: WAGE_F, trainH: TRAIN_H, trainCostH: TRAIN_COST_H, branchF: BRANCH_F, branchH: BRANCH_H,
+  demandF: DEMAND_F, manualMs: MANUAL_MS, registers: REGISTERS, eff: EFF, roleLevel: ROLE_LEVEL, scene: SCENE,
   sectors: SECTORS, features: FEATURES, quests: QUESTS, titles: TITLES,
 });
 export type Tuning = ReturnType<typeof readTuning>;
@@ -227,7 +243,7 @@ export const DEFAULT_TUNING: Tuning = structuredClone(readTuning());
 /** Eski sürümde yayımlanan ayarı bugünkü yapıya getirir: şehirler ayrı yönetilir, yeni özellikler varsayılanla eklenir. */
 export function normalizeTuning(x: Tuning): Tuning {
   const { cities: _, ...t } = x as Tuning & { cities?: unknown };
-  return { ...t, features: DEFAULT_TUNING.features.map((f) => ({ ...(t.features.find((o) => o.id === f.id) ?? f), ready: f.ready })) };
+  return { ...DEFAULT_TUNING, ...t, features: DEFAULT_TUNING.features.map((f) => ({ ...(t.features.find((o) => o.id === f.id) ?? f), ready: f.ready })) };
 }
 let activeVersion = 0;
 export const configVersion = () => (activeVersion ? `${CONFIG_VERSION}+${activeVersion}` : CONFIG_VERSION);
@@ -235,6 +251,7 @@ export function applyTuning(t: Tuning, version: number) {
   START_CASH = t.startCash; DEPOSIT = t.deposit; PROFIT_PERMILLE = t.profitPermille; OPENING_STOCK_H = t.openingStockH; DEPOT_H = t.depotH; OFFLINE_H = t.offlineH;
   PAYBACK_H = t.payback; UP_HOURS = t.upHours; TIER_LEVEL = t.tierLevel; SLOTS = t.slots; UPGRADE_CANCEL_REFUND = t.cancelRefund;
   HIRE_H = t.hireH; STAR_LEVEL = t.starLevel; WAGE_F = t.wageF; TRAIN_H = t.trainH; TRAIN_COST_H = t.trainCostH; BRANCH_F = t.branchF; BRANCH_H = t.branchH;
+  DEMAND_F = t.demandF; MANUAL_MS = t.manualMs; REGISTERS = t.registers; EFF = t.eff; ROLE_LEVEL = t.roleLevel; SCENE = t.scene;
   SECTORS = t.sectors; FEATURES = t.features; QUESTS = t.quests; TITLES = t.titles;
   activeVersion = version;
 }
@@ -260,6 +277,10 @@ export function validateTuning(t: Tuning, prev: Tuning): string[] {
   list('Kademe seviyesi', t.tierLevel, 6, 1, 100, true); list('Personel yeri', t.slots, 30, 1, 5000, true);
   list('İşe alım bedeli', t.hireH, 6, 0, 1000); list('Yıldız seviyesi', t.starLevel, 6, 0, 100, true); list('Maaş katsayısı', t.wageF, 6, 0, 10);
   list('Eğitim süresi', t.trainH, 5, 0, 336); list('Eğitim bedeli', t.trainCostH, 5, 0, 1000); list('Şube maliyeti', t.branchF, 8, 0.1, 1e6); list('Şube açılışı', t.branchH, 8, 0, 336);
+  rng('Müşteri çarpanı', t.demandF, 0.1, 5, false); for (const [k, n] of [['serve', 'Hizmet süresi'], ['shelve', 'Raf süresi'], ['clean', 'Temizlik süresi']] as const) rng(n + ' (ms)', t.manualMs[k], 500, 60_000);
+  list('Kasa sayısı', t.registers, 6, 1, 5, true); list('Yıldız verimi', t.eff, 6, 0, 1); list('Görev seviyesi', t.roleLevel, ROLES.length, 1, 100, true); rng('Ekrandaki müşteri', t.scene.maxPeople, 0, 30);
+  if (t.eff.some((x, i) => i && x <= t.eff[i - 1])) e.push('Yıldız arttıkça verim artmalı.');
+  if (t.registers.some((x, i) => i && x < t.registers[i - 1])) e.push('Kasa sayısı kademe arttıkça azalamaz.');
   if (t.slots.some((x, i) => i && x < t.slots[i - 1])) e.push('Personel yeri seviye arttıkça azalamaz.');
   const uniq = (n: string, ids: string[]) => { if (new Set(ids).size !== ids.length) e.push(`${n}: aynı kimlik iki kez kullanılmış.`); for (const i of ids) if (!/^[a-z0-9-]{1,30}$/.test(i)) e.push(`${n}: "${i}" kimliği geçersiz (a-z, 0-9, -).`); };
   const kept = (n: string, a: string[], b: string[]) => { for (const i of b) if (!a.includes(i)) e.push(`${n}: "${i}" silinemez, pasif yap.`); };

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { BusinessView, GameState } from '@ps/game';
+import type { BusinessView, GameState, Gain } from '@ps/game';
 
 export type Tab = 'home' | 'biz' | 'trade' | 'clan' | 'profile';
 export type BizTab = 'is' | 'stok' | 'kadro' | 'gelistir' | 'finans';
@@ -20,3 +20,7 @@ export function useTick(ms = 1000) {
   useEffect(() => { const i = setInterval(() => { if (!document.hidden) set((x) => x + 1); }, ms); return () => clearInterval(i); }, [ms]);
 }
 export type Biz = BusinessView;
+/** Sunucunun onayladığı kazançlar; sahne bunları dinler. */
+const ears = new Set<(g: Gain) => void>(), heard = new Set<string>();
+export const onGain = (f: (g: Gain) => void) => { ears.add(f); return () => { ears.delete(f); }; };
+export const tellGains = (l: Gain[]) => { for (const g of l) { if (heard.has(g.id)) continue; if (heard.size > 500) heard.clear(); heard.add(g.id); ears.forEach((f) => f(g)); } };
