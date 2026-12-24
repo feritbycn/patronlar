@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronLeft, Star, X } from 'lucide-react';
-import { LOGOS, tierOf } from '@ps/game';
+import { LOGOS, sectorOf, tierOf } from '@ps/game';
 import { useGame, useTick, type Biz } from './ctx.tsx';
 import { dur } from './fmt.ts';
 
@@ -9,9 +9,8 @@ const EMBED = (globalThis as { __PS_ASSETS?: Record<string, string> }).__PS_ASSE
 export const Img = ({ id, alt = '', size, className }: { id: string; alt?: string; size?: number; className?: string }) => (
   <img src={EMBED?.[id] ?? `./assets/${id}.webp`} alt={alt} width={size} height={size} className={className} draggable={false} />
 );
-const OWN: Record<string, string> = { firin: 'b09', kafe: 'b07', fastfood: 'b08' };
 /** Paketteki yükseltme zinciri markete özeldir; diğer sektörler 4. kademeye kadar kendi binasını korur. */
-export const bizArt = (sector: string, level: number) => { const k = tierOf(level); return k >= 4 || !OWN[sector] ? `b0${k + 1}` : OWN[sector]; };
+export const bizArt = (sector: string, level: number) => { const k = tierOf(level), art = sectorOf(sector).art; return k >= 4 || art === 'chain' ? `b0${k + 1}` : art; };
 
 export function Stars({ n, size = 14 }: { n: number; size?: number }) {
   return <span className="stars" role="img" aria-label={`5 üzerinden ${n.toFixed(1).replace('.', ',')} yıldız`}>

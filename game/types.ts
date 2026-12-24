@@ -27,6 +27,10 @@ export interface Job {
 export interface Player {
   id: string; name: string; company: string; logo: number; cityId: string; createdAt: number; lastSeen: number;
   salesTotal: number; bonusExp: number;
+  /** Yönetici düzeltmesi, eksi olabilir. Ciro ve kredi hesabına girmez. */
+  adminExp?: number;
+  /** Uygulama açıkken geçen süre (ms). */
+  playMs?: number;
   served: number; shelved: number; ordered: number; hired: number; upgraded: number;
   claimed: string[];
 }

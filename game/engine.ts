@@ -1,9 +1,9 @@
 import {
-  BILL_KEYS, CONFIG_VERSION, COST_KEYS, DAY, DEPOSIT, EXP_PER_CENTS, FEATURES, HOUR, MANUAL_SERVE_MS, MANUAL_SHELVE_MS, MAX_BIZ_LEVEL,
+  BILL_KEYS, COST_KEYS, DEFAULT_TUNING, applyTuning, configVersion, DAY, DEPOSIT, EXP_PER_CENTS, FEATURES, HOUR, MANUAL_SERVE_MS, MANUAL_SHELVE_MS, MAX_BIZ_LEVEL,
   OPENING_STOCK_H, PERIOD, PRESENCE_MS, PROFIT_MAX_PERMILLE, PROFIT_PERMILLE, QUESTS, ROLES, SLOTS, START_CASH, STAR_LEVEL, TRAIN_H,
   UPGRADE_CANCEL_REFUND, branchCost, branchMs, customersCap, depotCap, districtOf, hireCost, leadMs, levelFromExp, manualBatch,
   maxBusinesses, productCost, queueCap, revenueCap, sectorOf, shelfCap, titleOf, trainCost, upgradeInfo,
-  type CostKey, type QuestCfg, type Role,
+  type CostKey, type QuestCfg, type Role, type Tuning,
 } from './config.ts';
 import { addStaff, applyEvents, demandRate, emptyResult, offlineCapMs, rentRate, serveRate, simulate, totalHeads, wageRate } from './sim.ts';
 import { GameError, type Aggregate, type Business, type DayStat, type Player } from './types.ts';
@@ -11,6 +11,18 @@ import { GameError, type Aggregate, type Business, type DayStat, type Player } f
 export type NewId = () => string;
 export const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10); // UTC takvim günü
 const nextMidnight = (ms: number) => (Math.floor(ms / DAY) + 1) * DAY;
+
+/* ---------------- Ayar sürümleri ---------------- */
+export interface ConfigRelease { version: number; at: number; data: Tuning }
+let timeline: ConfigRelease[] = [];
+/** Yayımlanan ayarlar, yürürlük anına göre. Motor tamamen senkron çalıştığı için geçici geçiş güvenlidir. */
+export function setConfigTimeline(list: ConfigRelease[]) { timeline = [...list].sort((a, b) => a.at - b.at || a.version - b.version); }
+export function releaseAt(t: number): ConfigRelease {
+  let r: ConfigRelease = { version: 0, at: 0, data: DEFAULT_TUNING };
+  for (const x of timeline) if (x.at <= t) r = x;
+  return r;
+}
+export function useConfigAt(t: number) { const r = releaseAt(t); applyTuning(r.data, r.version); return r; }
 
 /* ---------------- Defter ---------------- */
 export const acc = {
@@ -48,11 +60,11 @@ export function post(g: Aggregate, now: number, id: string, reason: string, sour
     if (v > MAX_BALANCE) throw new GameError('BALANCE_LIMIT', 409);
   }
   for (const e of entries) if (!isSystem(e.account)) g.accounts[e.account] = bal(g, e.account) + e.amount;
-  g.newTx.push({ id, at: now, reason, source, businessId, configVersion: CONFIG_VERSION, entries });
+  g.newTx.push({ id, at: now, reason, source, businessId, configVersion: configVersion(), entries });
 }
 
 /* ---------------- Oyuncu ---------------- */
-export const expOf = (p: Player) => p.bonusExp + Math.floor(p.salesTotal / EXP_PER_CENTS);
+export const expOf = (p: Player) => Math.max(0, p.bonusExp + (p.adminExp ?? 0) + Math.floor(p.salesTotal / EXP_PER_CENTS));
 export const playerLevel = (p: Player) => levelFromExp(expOf(p)).level;
 export function requireFeature(p: Player, id: string) {
   const f = FEATURES.find((x) => x.id === id);
@@ -63,7 +75,7 @@ export function requireFeature(p: Player, id: string) {
 
 export function newAggregate(id: string, name: string, company: string, logo: number, cityId: string, now: number, newId: NewId): Aggregate {
   const g: Aggregate = {
-    player: { id, name, company, logo, cityId, createdAt: now, lastSeen: now, salesTotal: 0, bonusExp: 0, served: 0, shelved: 0, ordered: 0, hired: 0, upgraded: 0, claimed: [] },
+    player: { id, name, company, logo, cityId, createdAt: now, lastSeen: now, salesTotal: 0, bonusExp: 0, adminExp: 0, playMs: 0, served: 0, shelved: 0, ordered: 0, hired: 0, upgraded: 0, claimed: [] },
     businesses: [], job: null, accounts: {}, newTx: [], dayDelta: [],
   };
   post(g, now, newId(), 'baslangic_sermayesi', 'sistem', null, [['sys:hibe', -START_CASH], [acc.usd(id), START_CASH]]);
@@ -146,9 +158,17 @@ function payDue(g: Aggregate, b: Business, now: number, newId: NewId) {
 }
 
 /** Tüm işletmeleri şimdiye getirir. Her yazma işleminden önce çağrılır; tekrar çağrısı yeni gelir üretmez. */
-export function settle(g: Aggregate, now: number, newId: NewId) {
+export function settle(g: Aggregate, now: number, newId: NewId, present = true) {
+  // Arada yürürlüğe giren ayar varsa önceki süre eski ayarla kapatılır; değişiklik geriye dönük işlemez.
+  const from = Math.min(now, ...g.businesses.map((b) => b.simAt));
+  for (const r of timeline) if (r.at > from && r.at < now) { useConfigAt(r.at - 1); settleSegment(g, r.at, newId, false); }
+  useConfigAt(now);
+  settleSegment(g, now, newId, present);
+}
+/** present=false: yönetici işlemi; oyuncu çevrimiçi sayılmaz. */
+function settleSegment(g: Aggregate, now: number, newId: NewId, present: boolean) {
   const p = g.player;
-  if (now < p.lastSeen) now = p.lastSeen; // sunucu saati geri gitse bile zaman geri sarılmaz
+  if (present && now < p.lastSeen) now = p.lastSeen; // sunucu saati geri gitse bile zaman geri sarılmaz
   const job = g.job && g.job.endAt <= now ? g.job : null;
   for (const b of g.businesses) {
     const openUntil = isSuspended(g, b) ? b.simAt : p.lastSeen + Math.max(PRESENCE_MS, offlineCapMs(b));
@@ -157,6 +177,8 @@ export function settle(g: Aggregate, now: number, newId: NewId) {
       if (job.type === 'serve') jobRevenue = job.revenue;
       else for (const it of job.items) b.stock.find((x) => x.product === it.product)!.shelf += it.qty;
     }
+    // Sonradan eklenen ürünler için boş stok satırı aç.
+    for (const x of sectorOf(b.sector).products) if (!b.stock.some((l) => l.product === x.id)) b.stock.push({ product: x.id, shelf: 0, depot: 0, carry: 0 });
     let t = b.simAt;
     while (t < now) {
       const mid = nextMidnight(t);
@@ -183,7 +205,10 @@ export function settle(g: Aggregate, now: number, newId: NewId) {
     if (job.type === 'serve') p.served += job.customers; else p.shelved++;
     g.job = null;
   }
-  p.lastSeen = now;
+  if (present) {
+    if (now - p.lastSeen <= PRESENCE_MS) p.playMs = (p.playMs ?? 0) + now - p.lastSeen;
+    p.lastSeen = now;
+  }
 }
 
 /* ---------------- Eylemler ---------------- */
@@ -225,6 +250,8 @@ export const ACTIONS: Record<string, Action> = {
     if (n >= maxBusinesses(playerLevel(p))) throw new GameError('BUSINESS_LIMIT', 403);
     let s, loc;
     try { s = sectorOf(String(a.sector)); loc = districtOf(String(a.districtId)); } catch { throw new GameError('INVALID_INPUT', 400); }
+    if (!s.active) throw new GameError('NOT_AVAILABLE', 403, { feature: s.name });
+    if (playerLevel(p) < s.minLevel) throw new GameError('LEVEL_LOCKED', 403, { level: s.minLevel, feature: s.name });
     if (!loc.city.active) throw new GameError('CITY_CLOSED', 403);
     const name = text(a.name, 2, 24);
     const total = branchCost(s, n);
@@ -402,8 +429,15 @@ export function runAction(g: Aggregate, name: string, args: Args, now: number, n
   if (!fn) throw new GameError('NOT_FOUND', 404);
   settle(g, now, newId);
   const at = g.player.lastSeen;
+  useConfigAt(at);
   const result = fn(g, args ?? {}, at, newId) ?? null;
   return { result, state: view(g, at) };
+}
+
+/** Önizleme için: zaman çizelgesine bakmadan, o an uygulanan ayarla çalışır. */
+export function runActionRaw(g: Aggregate, name: string, args: Args, now: number, newId: NewId) {
+  settleSegment(g, now, newId, true);
+  return ACTIONS[name](g, args, g.player.lastSeen, newId);
 }
 
 export function questProgress(g: Aggregate, q: QuestCfg) {
@@ -421,12 +455,13 @@ export function businessWorth(g: Aggregate, b: Business) {
   return bal(g, acc.deposit(b.id)) + stock + Math.floor(b.invested / 2) - gapTotal(g, b);
 }
 
-export function view(g: Aggregate, now: number) {
+export function view(g: Aggregate, now: number, live = true) {
+  const release = live ? useConfigAt(now) : releaseAt(now);
   const p = g.player;
   const exp = levelFromExp(expOf(p));
   const [, title, badge] = titleOf(exp.level);
   return {
-    serverNow: now,
+    serverNow: now, config: release.version,
     player: {
       id: p.id, name: p.name, company: p.company, logo: p.logo, cityId: p.cityId, createdAt: p.createdAt,
       level: exp.level, expInto: exp.into, expNeed: exp.need, title, badge, salesTotal: p.salesTotal,

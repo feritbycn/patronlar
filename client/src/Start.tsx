@@ -52,11 +52,11 @@ export function Company({ done }: { done: (s: GameState) => void }) {
 export function NewBusiness({ first }: { first?: boolean }) {
   const g = useGame();
   const owned = g.s.businesses.length;
-  const [sector, setSector] = useState('market');
+  const [sector, setSector] = useState(() => SECTORS.find((x) => x.active && x.minLevel <= g.s.player.level)!.id);
   const [city, setCity] = useState(g.s.player.cityId);
-  const c = CITIES.find((x) => x.id === city)!;
-  const [did, setDid] = useState(c.districts[1].id);
-  const d = c.districts.find((x) => x.id === did) ?? c.districts[1];
+  const c = CITIES.find((x) => x.id === city && x.active) ?? CITIES.find((x) => x.active)!;
+  const [did, setDid] = useState((c.districts[1] ?? c.districts[0]).id);
+  const d = c.districts.find((x) => x.id === did) ?? c.districts[0];
   const [name, setName] = useState('');
   const s = sectorOf(sector), cost = branchCost(s, owned), wait = branchMs(owned), poor = g.s.balances.usd < cost;
   const lv = g.s.player.level;
@@ -65,9 +65,9 @@ export function NewBusiness({ first }: { first?: boolean }) {
   const nm = name.trim();
   const body = <>
     <h2>Ne iş yapacaksın?</h2>
-    <div className="pick">{SECTORS.map((x) => <button type="button" key={x.id} aria-pressed={sector === x.id} onClick={() => setSector(x.id)}><Img id={bizArt(x.id, 1)} size={92} /><b>{x.name}</b><span>{money(branchCost(x, owned))}</span></button>)}</div>
+    <div className="pick">{SECTORS.filter((x) => x.active).map((x) => <button type="button" key={x.id} disabled={lv < x.minLevel} aria-pressed={sector === x.id} onClick={() => setSector(x.id)}><Img id={bizArt(x.id, 1)} size={92} /><b>{x.name}</b><span>{lv < x.minLevel ? `Seviye ${x.minLevel}` : money(branchCost(x, owned))}</span></button>)}</div>
     <h2>Nerede?</h2>
-    {!first && <select aria-label="Şehir" value={city} onChange={(e) => { setCity(e.target.value); setDid(CITIES.find((x) => x.id === e.target.value)!.districts[1].id); }}>{CITIES.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+    {!first && <select aria-label="Şehir" value={city} onChange={(e) => { setCity(e.target.value); setDid(CITIES.find((x) => x.id === e.target.value)!.districts[0].id); }}>{CITIES.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
     <div className="opts">{c.districts.map((x) => <button type="button" key={x.id} aria-pressed={d.id === x.id} onClick={() => setDid(x.id)}><b>{x.name}</b><span>Müşteri %{Math.round(x.demand * 100)}</span><span>Kira {money(rentPerHour(s, 1, x.rent))}/saat</span></button>)}</div>
     <label htmlFor="bn">İşletme adı</label><input id="bn" value={name} onChange={(e) => setName(e.target.value)} maxLength={24} placeholder={`${d.name} ${s.name}`} />
     <div className="card">

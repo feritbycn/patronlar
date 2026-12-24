@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { GameError, type Aggregate, type Business, type DayStat, type LedgerTx, type Player, type Store } from '@ps/game';
+import { GameError, dayOf, view, type Aggregate, type Business, type DayStat, type LedgerTx, type Player, type Store } from '@ps/game';
 
 const num = (v: unknown) => {
   const n = Number(v);
@@ -18,10 +18,10 @@ const BIZ: [string, keyof Business][] = [
 ];
 const COUNTERS: [string, keyof Player][] = [
   ['last_seen', 'lastSeen'], ['sales_total', 'salesTotal'], ['bonus_exp', 'bonusExp'], ['served', 'served'], ['shelved', 'shelved'],
-  ['ordered', 'ordered'], ['hired', 'hired'], ['upgraded', 'upgraded'],
+  ['ordered', 'ordered'], ['hired', 'hired'], ['upgraded', 'upgraded'], ['admin_exp', 'adminExp'], ['play_ms', 'playMs'],
 ];
 
-async function load(c: pg.PoolClient, id: string): Promise<Aggregate> {
+export async function loadPlayer(c: pg.PoolClient, id: string): Promise<Aggregate> {
   // Oyuncu satırı kilidi, aynı oyuncunun bütün işlemlerini sıraya sokar.
   const pr = (await c.query('SELECT * FROM player WHERE id=$1 FOR UPDATE', [id])).rows[0];
   if (!pr) throw new GameError('NO_COMPANY', 404);
@@ -38,7 +38,7 @@ async function load(c: pg.PoolClient, id: string): Promise<Aggregate> {
   return {
     player: {
       id: pr.id, name: pr.name, company: pr.company, logo: pr.logo, cityId: pr.city_id, createdAt: num(pr.created_at),
-      ...(Object.fromEntries(COUNTERS.map(([k, f]) => [f, num(pr[k])])) as Pick<Player, 'lastSeen' | 'salesTotal' | 'bonusExp' | 'served' | 'shelved' | 'ordered' | 'hired' | 'upgraded'>),
+      ...(Object.fromEntries(COUNTERS.map(([k, f]) => [f, num(pr[k])])) as Pick<Player, 'lastSeen' | 'salesTotal' | 'bonusExp' | 'served' | 'shelved' | 'ordered' | 'hired' | 'upgraded' | 'adminExp' | 'playMs'>),
       claimed: claims.map((r) => r.quest_id),
     },
     businesses: bizRows.map((r) => ({
@@ -55,9 +55,14 @@ async function load(c: pg.PoolClient, id: string): Promise<Aggregate> {
   };
 }
 
-async function save(c: pg.PoolClient, g: Aggregate, before: Aggregate | null, requestKey: string | null) {
+export async function savePlayer(c: pg.PoolClient, g: Aggregate, before: Aggregate | null, requestKey: string | null) {
   const p = g.player, id = p.id;
   await c.query(`UPDATE player SET ${COUNTERS.map(([k], i) => `${k}=$${i + 2}`).join(',')} WHERE id=$1`, [id, ...COUNTERS.map(([, f]) => p[f])]);
+  // Yönetim listeleri için özet; hesap motorla aynı işlevden gelir.
+  const v = view(g, Math.max(p.lastSeen, ...g.businesses.map((b) => b.simAt))).player;
+  await c.query('UPDATE player SET level=$2, net_worth=$3 WHERE id=$1', [id, v.level, v.netWorth]);
+  if (!before || dayOf(before.player.lastSeen) !== dayOf(p.lastSeen)) await c.query('INSERT INTO player_day VALUES ($1,$2) ON CONFLICT DO NOTHING', [dayOf(p.lastSeen), id]);
+  for (const q of before?.player.claimed ?? []) if (!p.claimed.includes(q)) await c.query('DELETE FROM quest_claim WHERE player_id=$1 AND quest_id=$2', [id, q]);
   for (const q of p.claimed) if (!before?.player.claimed.includes(q)) await c.query('INSERT INTO quest_claim VALUES ($1,$2,$3)', [id, q, p.lastSeen]);
 
   for (const b of g.businesses) {
@@ -110,7 +115,7 @@ export class PgStore implements Store {
   private pool: pg.Pool;
   constructor(pool: pg.Pool) { this.pool = pool; }
 
-  private async tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
+  async tx<T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     const c = await this.pool.connect();
     try {
       await c.query('BEGIN');
@@ -132,12 +137,12 @@ export class PgStore implements Store {
         if (x.code === '23505') throw new GameError(x.constraint === 'player_company_key_key' ? 'COMPANY_TAKEN' : 'COMPANY_EXISTS', 409);
         throw e;
       }
-      await save(c, g, null, null);
+      await savePlayer(c, g, null, null);
     });
   }
   async withPlayer<T>(playerId: string, fn: (g: Aggregate) => T, idem?: { key: string; name: string }): Promise<T> {
     return this.tx(async (c) => {
-      const g = await load(c, playerId);
+      const g = await loadPlayer(c, playerId);
       if (idem) {
         const old = (await c.query('SELECT name, response FROM idempotency WHERE player_id=$1 AND key=$2', [playerId, idem.key])).rows[0];
         if (old) {
@@ -148,7 +153,7 @@ export class PgStore implements Store {
       const before = structuredClone(g);
       const result = fn(g);
       // Eylemler her zaman kaydedilir; okumalar yalnız ilerleme olduysa.
-      if (idem || g.player.lastSeen !== before.player.lastSeen || g.newTx.length) await save(c, g, before, idem?.key ?? null);
+      if (idem || g.player.lastSeen !== before.player.lastSeen || g.newTx.length) await savePlayer(c, g, before, idem?.key ?? null);
       if (idem) await c.query('INSERT INTO idempotency VALUES ($1,$2,$3,$4,$5)', [playerId, idem.key, idem.name, JSON.stringify(result), Date.now()]);
       return result;
     });

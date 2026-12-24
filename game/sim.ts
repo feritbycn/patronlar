@@ -1,5 +1,5 @@
 import {
-  EFF, HOUR, QUALITY, ROLE_POWER, customersCap, depotCap, equip, leadMs, managersNeeded, productCost, queueCap,
+  EFF, HOUR, OFFLINE_H, QUALITY, ROLE_POWER, customersCap, depotCap, equip, leadMs, managersNeeded, productCost, queueCap,
   rentPerHour, sectorOf, shelfCap, tierOf, unitsPerCustomer, wagePerHour, CAPACITY, type Role,
 } from './config.ts';
 import type { Business } from './types.ts';
@@ -39,9 +39,9 @@ export function offlineCapMs(b: Business) {
   if (!headcount(b, 'kasa')) return 0;
   if (headcount(b, 'mudur')) {
     const senior = b.staff.some((g) => g.role === 'mudur' && g.stars >= 4);
-    return (senior && tierOf(b.level) >= 2 ? 24 : 12) * HOUR;
+    return (senior && tierOf(b.level) >= 2 ? OFFLINE_H[3] : OFFLINE_H[2]) * HOUR;
   }
-  return (headcount(b, 'reyon') && headcount(b, 'satinalma') ? 8 : 4) * HOUR;
+  return (headcount(b, 'reyon') && headcount(b, 'satinalma') ? OFFLINE_H[1] : OFFLINE_H[0]) * HOUR;
 }
 
 /** Zamanı gelen teslimat, eğitim ve geliştirmeleri uygular. */
