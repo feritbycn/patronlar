@@ -26,7 +26,7 @@ interface Pop { x: number; y: number; z: number; t: number; up: number; lines: [
 export class Stage {
   private cv: HTMLCanvasElement; private c: CanvasRenderingContext2D; private url: (id: string) => string; private img = new Map<string, HTMLImageElement | null>();
   L!: Layout; s!: Snap; private q: Quality = 'mid'; private w = 0; private h = 0; private dpr = 1;
-  private actors: Actor[] = []; private pops: Pop[] = []; private raf = 0; private last = 0; private uid = 1; private spawnAt = 0; private autoAt: number[] = [];
+  private actors: Actor[] = []; private pops: Pop[] = []; private raf = 0; private last = 0; private uid = 1; private spawnAt = 0;
   private cam = { k: 1, x: 0, y: 0 }; private aim: { k: number; x: number; y: number } | null = null; private flash = 0; private fresh = new Map<number, number>(); private boards: Board[] = [];
   private busyReg = new Map<number, [number, number]>(); private on = false; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches; ready = false; onReady?: () => void; onFail?: () => void; onCam?: (k: number) => void;
   constructor(cv: HTMLCanvasElement, url: (id: string) => string) { this.cv = cv; this.c = cv.getContext('2d')!; this.url = url; }
@@ -57,7 +57,8 @@ export class Stage {
   }
   /** Sahne açıldığında içeride zaten bekleyen müşteriler görünür. */
   private fill() { const n = this.target(); for (let i = 0; i < n; i++) { const a = this.customer(); if (i % 4 === 3 && this.L.shelves.length) { const f = this.pickShelf(); a.x = f.x; a.y = f.y; a.dir = 3; a.plan = [{ wait: 1 + Math.random() * 2, anim: 'uzan', face: 3 }]; } else { a.stage = 'queue'; a.since = 0; const p = this.lineUp(a); a.x = p.x; a.y = p.y; a.dir = 1; } } }
-  private target() { const s = this.s; if (!s.open || !s.people) return 0; const auto = (s.staff.kasa ?? 0) > 0 ? Math.max(1, (Math.min(s.flow, s.serveRate) / 3600) * 26) : 0; return Math.min(s.people, Math.round(Math.max(Math.floor(s.queue), auto))); }
+  /** Ekrandaki müşteri, gerçek sıradan ve birkaç saniye içinde gelecek olanlardan üretilir. */
+  private target() { const s = this.s; if (!s.open || !s.people) return 0; const late = this.wait.reduce((a, w) => a + w.g.customers, 0); return Math.min(s.people, Math.floor(s.queue + late + (s.flow / 3600) * 9)); }
 
   private crew() {
     const s = this.s, L = this.L, want: [Role | 'patron', string, number, (i: number) => Spot][] = [
@@ -119,19 +120,21 @@ export class Stage {
   private delivery() { const a = this.spawn('teslimat', { x: this.L.n + 0.65, y: 0.5 }); a.role = 'kurye'; a.plan = [{ to: this.L.depot, carry: 'tasi', fast: 1.5 }, { wait: 0.6, anim: 'dur', face: 1 }, { to: { x: this.L.n + 0.65, y: this.L.n + 0.8 }, fast: 1.4, then: () => (a.dead = true) }]; }
   /** Onaylı kazanç ekranda, müşteri kasada öderken gösterilir; o ana kadar bekler. */
   onPaid?: (g: Gain, at: Spot) => [string, string][];
+  onNeed?: () => void; private ask = 0;
   private wait: { g: Gain; age: number }[] = [];
   gain(g: Gain) {
     if (g.type !== 'serve') { this.onPaid?.(g, { x: 0, y: 0 }); return; }
-    if (g.by === 'sen') { const a = this.actors.filter((x) => x.owed).sort((x, y) => x.wait - y.wait)[0]; this.show(g, a?.reg ?? 0); if (a) a.wait = Math.min(a.wait, 0.12); } else this.wait.push({ g: { ...g }, age: 0 });
+    if (g.by === 'sen') { const a = this.actors.filter((x) => x.owed).sort((x, y) => x.wait - y.wait)[0]; this.show(g, a?.reg ?? 0); if (a) a.wait = Math.min(a.wait, 0.12); } else { const w = this.wait[0]; if (!w) this.wait.push({ g: { ...g }, age: 0 }); else { w.g.customers += g.customers; w.g.revenue += g.revenue; w.g.profit += g.profit; w.g.exp += g.exp; } }
     this.kick();
   }
   /** Kasiyerin topladığı kazanç, sıradaki ödemelere bölünerek gösterilir; toplam değişmez. */
   private staffPaid(reg: number) {
-    const w = this.wait[0]; if (!w) return; const g = w.g, cash = Math.max(1, Math.min(this.L.registers.length, this.s.staff.kasa ?? 1)), n = Math.min(g.customers, Math.max(1, Math.ceil(g.customers / Math.max(1, Math.floor((10 / this.gap()) * cash))))), f = n / Math.max(1, g.customers), last = n >= g.customers;
+    const w = this.wait[0]; if (!w) return; const g = w.g, n = Math.min(g.customers, Math.max(1, Math.ceil(g.customers / Math.max(1, this.actors.filter((x) => x.stage === 'queue' || x.stage === 'shop').length + 1, Math.min(this.L.registers.length, this.s.staff.kasa ?? 1) * 2)))), f = n / Math.max(1, g.customers), last = n >= g.customers;
     const part: Gain = { ...g, id: g.id + ':' + g.customers, customers: n, revenue: last ? g.revenue : Math.floor(g.revenue * f), profit: last ? g.profit : Math.floor(g.profit * f), exp: last ? g.exp : Math.floor(g.exp * f) };
     g.customers -= n; g.revenue -= part.revenue; g.profit -= part.profit; g.exp -= part.exp; w.age = 0; if (last) this.wait.shift(); this.show(part, reg);
   }
-  private gap() { const cash = Math.min(this.L.registers.length, this.s.staff.kasa ?? 0); return Math.max(1.7, Math.min(9, (3600 * cash) / Math.max(1, this.s.serveRate))); }
+  /** Bir kasiyerin müşteri başına süresi (sn). */
+  private pace() { const cash = Math.min(this.L.registers.length, this.s.staff.kasa ?? 0); return Math.max(0.6, Math.min(3, (3600 * cash) / Math.max(1, this.s.serveRate))); }
   private show(g: Gain, reg: number) { const r = this.L.registers[reg] ?? this.L.registers[0], lines = this.onPaid?.(g, this.screen(r.x, r.y, 1.6)) ?? []; for (const p of this.pops) if (p.x === r.x && p.y === r.y) { p.t = Math.max(p.t, 1.45); p.up += 50; } if (this.pops.length > 3) this.pops.shift(); this.pops.push({ up: 0, x: r.x, y: r.y, z: 1.55, t: 0, lines }); }
 
   /** Boşta kalan personele rolüne uygun iş verir. */
@@ -147,7 +150,7 @@ export class Stage {
     else if (a.role === 'satinalma') a.plan = [{ to: { x: 1.1, y: 1.95 } }, { wait: 6, face: 0 }, { to: L.depot }, { wait: 3, face: 1 }];
     else if (a.role === 'patron') { const h = this.ownerSpot(); if (Math.hypot(h.x - a.x, h.y - a.y) > 0.1) a.plan = [{ to: h }, { wait: 0.05, face: 0 }]; else { a.anim = 'dur'; } }
     else if (a.stage === 'shop') { a.stage = 'queue'; a.since = 0; this.lineUp(a); }
-    else if (a.stage === 'queue') { a.since = (a.since ?? 0) + dt; const p = this.slot(a.reg ?? 0, a.slot ?? 0); if (Math.hypot(p.x - a.x, p.y - a.y) > 0.08) { const near = Math.hypot(p.x - a.x, p.y - a.y) < 1.4; a.path = near ? [{ x: p.x, y: a.y }, p] : L.walk(a, p); a.walk = 'yuru'; } else { a.anim = 'dur'; a.dir = 1; if (a.since > 12 && !a.moodT && Math.random() < dt * 0.12) this.feel(a, 'saat'); } }
+    else if (a.stage === 'queue') { a.since = (a.since ?? 0) + dt; const p = this.slot(a.reg ?? 0, a.slot ?? 0); if (Math.hypot(p.x - a.x, p.y - a.y) > 0.08) { const near = Math.hypot(p.x - a.x, p.y - a.y) < 1.4; a.path = near ? [{ x: p.x, y: a.y }, p] : L.walk(a, p); a.walk = 'yuru'; a.speed = WALK * (near ? 2.4 : 1.25); } else { a.anim = 'dur'; a.dir = 1; if (a.since > 12 && !a.moodT && Math.random() < dt * 0.12) this.feel(a, 'saat'); } }
     else if (a.stage === 'leave' && !a.plan.length) a.dead = true;
   }
   private move(a: Actor, dt: number) {
@@ -171,8 +174,10 @@ export class Stage {
     this.spawnAt -= dt; const inside = this.actors.filter((a) => a.stage && (a.stage === 'shop' || a.stage === 'queue')).length, all = this.actors.filter((a) => a.stage && !a.dead).length;
     if (this.spawnAt <= 0 && inside < this.target() && all < s.people + 4) { this.enter(); this.spawnAt = 0.7 + Math.random() * 0.8; }
     // Kasiyerler sıradakine kendileri hizmet eder; hız gerçek kapasiteye bağlıdır.
-    const cash = Math.min(this.L.registers.length, s.staff.kasa ?? 0), gap = this.gap();
-    for (let r = 0; r < cash; r++) { this.autoAt[r] = (this.autoAt[r] ?? Math.random() * gap) - dt; const f = this.front(r); const at = this.slot(r, 0); if (this.autoAt[r] <= 0 && f && Math.hypot(f.x - at.x, f.y - at.y) < 0.15 && !this.busyReg.has(r) && !this.actors.some((a) => a.stage === 'pay' && a.reg === r)) { this.autoAt[r] = gap; this.pay(f, r, 1.2); } }
+    const cash = Math.min(this.L.registers.length, s.staff.kasa ?? 0);
+    for (let r = 0; r < cash; r++) { const f = this.front(r); const at = this.slot(r, 0); if (f && this.wait.length && Math.hypot(f.x - at.x, f.y - at.y) < 0.15 && !this.busyReg.has(r) && !this.actors.some((a) => a.stage === 'pay' && a.reg === r)) this.pay(f, r, this.pace()); }
+    // Kasada müşteri bekliyor ama onaylı satış gelmediyse sunucuya sor.
+    this.ask -= dt; if (cash && !this.wait.length && this.ask <= 0 && s.queue >= 0.9 && this.actors.some((a) => a.stage === 'queue')) { this.ask = 1.3; this.onNeed?.(); }
     for (const a of this.actors) this.move(a, dt); this.actors = this.actors.filter((a) => !(a.dead && a.alpha <= 0));
     for (const p of this.pops) p.t += dt; this.pops = this.pops.filter((p) => p.t < 1.9); if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 0.9); for (const [k, v] of this.fresh) if (v + dt * 1.6 >= 1) this.fresh.delete(k); else this.fresh.set(k, v + dt * 1.6);
     if (this.aim) { const c = this.cam, e = 1 - Math.exp(-dt * 9); c.k += (this.aim.k - c.k) * e; c.x += (this.aim.x - c.x) * e; c.y += (this.aim.y - c.y) * e; if (Math.abs(this.aim.k - c.k) < 0.004) { Object.assign(c, this.aim); this.aim = null; } }

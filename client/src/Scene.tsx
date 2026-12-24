@@ -22,7 +22,7 @@ export function LiveScene({ b }: { b: Biz }) {
   const snap = () => {
     const b = B.current, g = G.current, now = g.now(), stock = Object.fromEntries(b.stock.map((l) => [l.product, { shelf: l.shelf, cap: l.shelfCap, depot: l.depot, depotCap: l.depotCap }])), staff: Partial<Record<Role, number>> = {};
     for (const x of b.staff) staff[x.role] = (staff[x.role] ?? 0) + x.count;
-    return { sector: b.sector, level: b.level, products: s.products.map((p) => p.id), stock, queue: liveQueue(b, now, g.s.serverNow), flow: b.demandRate, serveRate: b.serveRate, clean: b.clean, happy: b.satisfaction, staff, open: b.opensAt <= now && !b.suspended, building: !!b.upgrade, coming: b.orders.length > 0, name: b.name, people: SCENE.maxPeople,
+    return { sector: b.sector, level: b.level, products: s.products.map((p) => p.id), stock, queue: liveQueue(b, now, g.s.serverNow), flow: b.liveDemand, serveRate: b.liveRate, clean: b.clean, happy: b.satisfaction, staff, open: b.opensAt <= now && !b.suspended, building: !!b.upgrade, coming: b.orders.length > 0, name: b.name, people: SCENE.maxPeople,
       canServe: b.stock.some((l) => l.shelf > 0), canShelve: b.stock.some((l) => l.depot > 0 && l.shelf < l.shelfCap) };
   };
   useEffect(() => {
@@ -33,7 +33,7 @@ export function LiveScene({ b }: { b: Biz }) {
     // Ekran dışındayken veya uygulama arkadayken çizim durur.
     let seen = true; const run = () => { if (seen && !document.hidden) x.start(); else { x.stop(); x.drop(); release(b.id); } }; const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }); io.observe(box.current!); document.addEventListener('visibilitychange', run); run();
     const tick = setInterval(() => { if (!document.hidden && seen) x.update(snap()); }, 500);
-    x.onPaid = (n, p) => { hold(b.id, -n.customers, -n.profit); if (n.type === 'serve') fly(box.current!, p); return lines(n); };
+    x.onNeed = () => G.current.refresh(); x.onPaid = (n, p) => { hold(b.id, -n.customers, -n.profit); if (n.type === 'serve') fly(box.current!, p); return lines(n); };
     const stop = onGain((n) => { if (n.businessId !== b.id || !x.running) return; hold(b.id, n.customers, n.profit); x.gain(n); });
     const wheel = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = box.current!.getBoundingClientRect(); x.zoom(Math.exp(-e.deltaY * 0.003), e.clientX - r.left, e.clientY - r.top); }; const el = box.current!; el.addEventListener('wheel', wheel, { passive: false });
     if (import.meta.env.MODE === 'demo' || import.meta.env.DEV) (window as unknown as { __stage?: Stage }).__stage = x;

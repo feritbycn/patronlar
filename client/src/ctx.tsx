@@ -8,6 +8,8 @@ export interface Ctx {
   s: GameState; busy: string | null;
   /** Sunucu saatine göre şimdi. */
   now: () => number;
+  /** Sunucudan güncel durumu ister. */
+  refresh: () => void;
   act: (name: string, body?: object, ok?: string) => Promise<boolean>;
   route: Route; go: (r: Route) => void; back: () => void;
   sheet: (n: ReactNode | null) => void; toast: (m: string, bad?: boolean) => void; signOut: () => void; accept: (s: GameState) => void;

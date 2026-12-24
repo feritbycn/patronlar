@@ -1,5 +1,9 @@
 # Sürüm notları
 
+## 0.5.2
+- Oyun açıkken kasiyer sıradaki müşterileri beklemeden art arda geçirir; her ödeme, sunucunun onayladığı satıştır. Oyun kapalıyken eski hızıyla çalışır
+- Oyun açıkken müşteri 3 kat sık gelir (panel: Ekonomi > Canlı işletme > Oyun açıkken çarpan). Ek müşteri sırayı en çok %60'a kadar doldurur. 30 günlük simülasyonda ilerleme hızı belirgin değişmedi
+
 ## 0.5.1
 - Düzeltme: kasa, müşteri başına gelmeden çalışmıyor. Elle satışta istek müşteri kasaya varınca gider; kasiyerin kazancı da müşteri öderken yazılır, üstteki bakiye o anda artar
 - Android durum çubuğundaki saat ve simgeler koyu zeminde okunur

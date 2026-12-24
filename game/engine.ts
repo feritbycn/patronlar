@@ -1,12 +1,12 @@
 import {
-  BILL_KEYS, COST_KEYS, DEFAULT_TUNING, applyTuning, configVersion, DAY, DEPOSIT, EXP_PER_CENTS, FEATURES, HOUR, MANUAL_MS, MAX_BIZ_LEVEL,
+  BILL_KEYS, COST_KEYS, DEFAULT_TUNING, applyTuning, configVersion, DAY, DEPOSIT, EXP_PER_CENTS, FEATURES, HOUR, LIVE_DEMAND, MANUAL_MS, MAX_BIZ_LEVEL,
   OPENING_STOCK_H, PERIOD, PRESENCE_MS, PROFIT_MAX_PERMILLE, PROFIT_PERMILLE, QUESTS, ROLES, SLOTS, START_CASH, STAR_LEVEL, TRAIN_H,
   UPGRADE_CANCEL_REFUND, branchCost, branchMs, customersCap, depotCap, hireCost, leadMs, levelFromExp, manualBatch,
   maxBusinesses, productCost, queueCap, registers, roleLevel, revenueCap, sectorOf, shelfCap, titleOf, trainCost, upgradeInfo,
   type CostKey, type JobType, type QuestCfg, type Role, type Tuning,
 } from './config.ts';
 import { cityLock, cityOf, districtOf, placeCoefs, sectorAllowed } from './geo.ts';
-import { addStaff, applyEvents, demandRate, emptyResult, offlineCapMs, rentRate, serveRate, simulate, totalHeads, wageRate } from './sim.ts';
+import { addStaff, applyEvents, demandRate, emptyResult, liveRate, offlineCapMs, rentRate, serveRate, simulate, totalHeads, wageRate } from './sim.ts';
 import { GameError, type Aggregate, type Business, type DayStat, type Player } from './types.ts';
 
 export type NewId = () => string;
@@ -186,7 +186,7 @@ const AWAY_MS = 15 * 60_000;
 function settleSegment(g: Aggregate, now: number, newId: NewId, present: boolean) {
   const p = g.player;
   if (present && now < p.lastSeen) now = p.lastSeen; // sunucu saati geri gitse bile zaman geri sarılmaz
-  const done = g.jobs.filter((j) => j.endAt <= now);
+  const done = g.jobs.filter((j) => j.endAt <= now), live = present && now - p.lastSeen <= PRESENCE_MS;
   for (const b of g.businesses) {
     const openUntil = isSuspended(g, b) ? b.simAt : p.lastSeen + Math.max(PRESENCE_MS, offlineCapMs(b));
     const mine = done.filter((j) => j.businessId === b.id), staff = { customers: 0, revenue: 0, profit: 0, exp: 0 };
@@ -198,7 +198,7 @@ function settleSegment(g: Aggregate, now: number, newId: NewId, present: boolean
       const mid = nextMidnight(t);
       // Kapanıştan sonra günleri tek tek dolaşmadan atla.
       const end = t >= openUntil ? now : Math.min(mid, now);
-      const r = simulate(b, t, end, openUntil, bal(g, acc.reserve(b.id, 'urun')), newId);
+      const r = simulate(b, t, end, openUntil, bal(g, acc.reserve(b.id, 'urun')), newId, live);
       const got = postSale(g, b, r.revenue, end - 1, newId);
       staff.customers += r.customers; staff.revenue += r.revenue; staff.profit += got.profit; staff.exp += got.exp;
       if (g.events) { g.events.delivered += r.delivered; g.events.upgraded += r.upgraded; }
@@ -512,7 +512,7 @@ export function view(g: Aggregate, now: number, live = true) {
       return {
         id: b.id, name: b.name, sector: b.sector, districtId: b.districtId, cityId: b.cityId ?? districtOf(b.districtId).city.id, leadMs: leadMs(b.level, b.leadCoef), level: b.level, opensAt: b.opensAt,
         upgrade: b.upgradeEndAt === null ? null : { to: b.upgradeTo!, startAt: b.upgradeStartAt!, endAt: b.upgradeEndAt, cost: b.upgradeCost },
-        queue: b.queue, queueCap: queueCap(s, b.level), registers: registers(b.level), clean: b.clean, satisfaction: b.satisfaction, demandRate: demandRate(b), serveRate: serveRate(b),
+        queue: b.queue, queueCap: queueCap(s, b.level), registers: registers(b.level), clean: b.clean, satisfaction: b.satisfaction, demandRate: demandRate(b), liveDemand: demandRate(b) * LIVE_DEMAND, serveRate: serveRate(b), liveRate: liveRate(b),
         rentRate: rentRate(b), wageRate: wageRate(b), revenueCap: Math.round(revenueCap(s, b.level)), rentCoef: b.rentCoef,
         autoOrder: b.autoOrder, staff: b.staff, trainings: b.trainings, slots: SLOTS[b.level - 1], heads: totalHeads(b),
         stock: b.stock.map((l) => {
@@ -532,6 +532,8 @@ export type BusinessView = GameState['businesses'][number];
 /** Okuma isteğinde yazmaya değecek bir şey var mı? */
 export function needsSettle(g: Aggregate, now: number) {
   if (g.jobs.some((j) => j.endAt <= now)) return true;
-  return g.businesses.some((b) => now - b.simAt >= 15_000 || (b.upgradeEndAt ?? Infinity) <= now || (b.opensAt > b.simAt && b.opensAt <= now) || b.orders.some((o) => o.arriveAt <= now) || b.trainings.some((t) => t.endAt <= now));
+  // Kasiyerin önünde müşteri varken kazanç bekletilmez.
+  const due = (b: Business) => now - b.simAt >= 2_000 && b.staff.some((x) => x.role === 'kasa') && b.opensAt <= now && b.queue + (demandRate(b) * LIVE_DEMAND * (now - b.simAt)) / HOUR >= 1 && b.stock.some((l) => l.shelf > 0);
+  return g.businesses.some((b) => due(b) || now - b.simAt >= 15_000 || (b.upgradeEndAt ?? Infinity) <= now || (b.opensAt > b.simAt && b.opensAt <= now) || b.orders.some((o) => o.arriveAt <= now) || b.trainings.some((t) => t.endAt <= now));
 }
 export { applyEvents, emptyResult };

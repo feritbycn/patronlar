@@ -98,7 +98,7 @@ function App() {
   if (phase === 'login') return api.demo ? <Company done={(n) => { accept(n); setPhase('play'); }} /> : <Login done={refresh} />;
   if (phase === 'company' || !s) return <Company done={(n) => { accept(n); setPhase('play'); }} />;
 
-  const ctx: Ctx = { s, busy, now, act, route, go, back, sheet: setSheet, toast, signOut, accept };
+  const ctx: Ctx = { s, busy, now, refresh, act, route, go, back, sheet: setSheet, toast, signOut, accept };
   const b = route.biz ? s.businesses.find((x) => x.id === route.biz) : undefined;
   const first = !s.businesses.length;
   const page = first ? <NewBusiness first /> : route.page === 'new' ? <NewBusiness key={route.city} /> : route.page === 'map' ? <MapPage /> : route.page === 'city' && route.city ? <CityPage key={route.city} id={route.city} /> : route.page === 'ledger' ? <Ledger /> : b ? <BusinessPage b={b} tab={route.bizTab ?? 'is'} />

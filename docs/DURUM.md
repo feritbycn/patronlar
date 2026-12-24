@@ -1,4 +1,4 @@
-# Durum: 0.5.1
+# Durum: 0.5.2
 
 ## Çalışan bölümler
 - Hesap, oturum iptali, şirket kimliği, başlangıç akışı, seviye/deneyim, API düzeyinde seviye kilitleri

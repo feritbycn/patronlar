@@ -1,5 +1,5 @@
 import {
-  CLEAN_H, CLEAN_MIN, DEMAND_F, EFF, HOUR, OFFLINE_H, QUALITY, ROLE_POWER, customersCap, depotCap, equip, leadMs, managersNeeded, productCost, queueCap,
+  CLEAN_H, CLEAN_MIN, DEMAND_F, EFF, LIVE_DEMAND, MANUAL_MS, registers, HOUR, OFFLINE_H, QUALITY, ROLE_POWER, customersCap, depotCap, equip, leadMs, managersNeeded, productCost, queueCap,
   rentPerHour, sectorOf, shelfCap, tierOf, unitsPerCustomer, wagePerHour, CAPACITY, type Role,
 } from './config.ts';
 import type { Business } from './types.ts';
@@ -33,6 +33,12 @@ export function serveRate(b: Business) {
   const s = sectorOf(b.sector);
   const cap = s.k * equip(b.level) * power(b, 'kasa') * (1 + 0.1 * managerCover(b));
   return Math.min(cap, customersCap(s, b.level));
+}
+/** Oyun açıkken kasiyer sıradakileri ara vermeden geçirir: kişi başı elle hizmet süresi / verim. Satışı yine gelen müşteri sınırlar. */
+export function liveRate(b: Business) {
+  const n = headcount(b, 'kasa');
+  if (!n) return 0;
+  return Math.max(serveRate(b), (HOUR / MANUAL_MS.serve) * power(b, 'kasa') * Math.min(1, registers(b.level) / n));
 }
 /** Oyuncu yokken satışın süreceği süre. */
 export function offlineCapMs(b: Business) {
@@ -74,9 +80,10 @@ export const emptyResult = (): SimResult => ({ revenue: 0, rent: 0, wages: 0, pu
 /**
  * İşletmeyi from→to aralığında ilerletir. İşletme yalnız openUntil'e kadar açıktır;
  * kapalıyken satış, kira ve maaş işlemez, zamanlayıcılar sürer.
+ * live: oyuncu oyunun başında, kasiyerler sırayı art arda geçirir.
  * productReserve: otomatik siparişte harcanabilecek ürün rezervi (sent).
  */
-export function simulate(b: Business, from: number, to: number, openUntil: number, productReserve: number, newId: () => string): SimResult {
+export function simulate(b: Business, from: number, to: number, openUntil: number, productReserve: number, newId: () => string, live = false): SimResult {
   const r = emptyResult();
   const s = sectorOf(b.sector);
   let t = from;
@@ -101,6 +108,8 @@ export function simulate(b: Business, from: number, to: number, openUntil: numbe
       r.wages += wage;
 
       b.queue += demandRate(b) * h;
+      // Canlı ek müşteri sırayı en çok %60'a kadar doldurur; oyuncu bakmıyorken müşteri kaçırtmaz.
+      if (live) b.queue += Math.min(demandRate(b) * (LIVE_DEMAND - 1) * h, Math.max(0, queueCap(s, b.level) * 0.6 - b.queue));
       let lost = 0;
       // Reyon: depodan rafa
       const shelver = power(b, 'reyon');
@@ -116,7 +125,9 @@ export function simulate(b: Business, from: number, to: number, openUntil: numbe
         b.shelveCarry = Math.min(b.shelveCarry, 1);
       }
       // Kasa
-      b.serveCarry += serveRate(b) * h;
+      // Canlıyken raf tamamen boşsa müşteri kaçırılmaz, raf dolana kadar bekler.
+      const stocked = !live || s.products.some((p) => b.stock.find((x) => x.product === p.id)!.shelf >= p.qty);
+      b.serveCarry += stocked ? (live ? liveRate(b) : serveRate(b)) * h : 0;
       const n = Math.floor(Math.min(b.queue, b.serveCarry));
       let served = 0;
       if (n > 0) {

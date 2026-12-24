@@ -24,7 +24,7 @@ export function BusinessPage({ b, tab }: { b: Biz; tab: BizTab }) {
 
 function Work({ b }: { b: Biz }) {
   const g = useGame(); useTick(250);
-  const s = sectorOf(b.sector), now = g.now(), q = liveQueue(b, now, g.s.serverNow), open = b.opensAt <= now;
+  const s = sectorOf(b.sector), now = g.now(), late = useHeld()[b.id] ?? { c: 0, p: 0 }, q = Math.min(b.queueCap, liveQueue(b, now, g.s.serverNow) + late.c), open = b.opensAt <= now;
   const shelf = b.stock.reduce((a, l) => a + l.shelf, 0), cap = b.stock.reduce((a, l) => a + l.shelfCap, 0), depot = b.stock.reduce((a, l) => a + l.depot, 0);
   const has = (r: Role) => b.staff.some((x) => x.role === r), batch = manualBatch(b.level), full = b.stock.every((l) => l.shelf >= l.shelfCap || l.depot === 0), clean = b.clean > 0.95;
   // Bugünün sonucu sunucu raporundan gelir; aradaki onaylı kazançlar üstüne eklenir.
@@ -32,7 +32,7 @@ function Work({ b }: { b: Biz }) {
   useEffect(() => { const i = setInterval(() => { if (!document.hidden) setMin((x) => x + 1); }, 60_000); return () => clearInterval(i); }, []);
   useEffect(() => { setPlus({ c: 0, p: 0 }); }, [rep]);
   useEffect(() => onGain((n) => { if (n.businessId === b.id) setPlus((x) => ({ c: x.c + n.customers, p: x.p + n.profit })); }), [b.id]);
-  const late = useHeld()[b.id] ?? { c: 0, p: 0 }, day = rep?.[0], net = (day ? day.profit - day.extra : 0) + plus.p - late.p;
+  const day = rep?.[0], net = (day ? day.profit - day.extra : 0) + plus.p - late.p;
   const jobBtn = (type: JobType, icon: ReactNode, label: string, sub: string, off: boolean, max = 1) => {
     const l = g.s.jobs.filter((j) => j.businessId === b.id && j.type === type && j.endAt > now), j = l[0], p = j ? Math.min(1, (now - j.startAt) / (j.endAt - j.startAt)) : 0;
     return <button type="button" className={`job ${type}`} disabled={!open || off} aria-busy={l.length >= max} onClick={() => work[type](g, b)}><i style={{ transform: `scaleX(${p})` }} />{icon}<span><b>{label}</b><small>{sub}</small></span></button>;

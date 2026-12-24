@@ -61,7 +61,8 @@ export function Timer({ start, end, label }: { start: number; end: number; label
 /** Kuyruk son bilinen değerden talep hızıyla tahmin edilir; satış yapmak için sunucu onayı gerekir. */
 export const liveQueue = (b: Biz, now: number, serverNow: number) => {
   const h = (now - serverNow) / 3_600_000;
-  return Math.max(0, Math.min(b.queueCap, b.queue + (b.demandRate - b.serveRate) * h));
+  const grown = b.queue + (b.liveDemand - b.liveRate) * h, top = b.queueCap * 0.6;
+  return Math.max(0, Math.min(b.queueCap, grown > top ? Math.max(top, b.queue + (b.demandRate - b.liveRate) * h) : grown));
 };
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [v, set] = useState<T | null>(null), [bad, setBad] = useState(false);

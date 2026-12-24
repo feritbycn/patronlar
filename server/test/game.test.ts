@@ -107,7 +107,20 @@ test('Canlı işletme: hizmet 1 saniye sürer, işler birbirini kilitlemez, kaza
   // Hızlı dokunma: gelen müşteriden fazlasına satış yapılamaz.
   let sold = 0; const t0 = clock;
   for (let i = 0; i < 120; i++) { if ((await act(p, 'serve', { businessId: p.biz })).status === 200) sold++; clock += 1_050; }
-  assert.ok(sold <= 10 + (a.state.businesses[0].demandRate * (clock - t0)) / G.HOUR + 1, `${sold} satış`);
+  assert.ok(sold <= 10 + (a.state.businesses[0].liveDemand * (clock - t0)) / G.HOUR + 1, `${sold} satış`);
+  await invariants();
+});
+
+test('Oyun açıkken kasiyer sırayı art arda bitirir; oyun kapalıyken normal hızda çalışır, boş rafta müşteri kaçırmaz', async () => {
+  const p = await player(); await setLevel(p, 3);
+  assert.equal((await act(p, 'hire', { businessId: p.biz, role: 'kasa', stars: 2, count: 1 })).status, 200);
+  await pool.query('UPDATE business SET queue=9 WHERE id=$1', [p.biz]); clock += 20_000;
+  const s = (await call('GET', '/api/state', p.token)).body.state, g = s.gains.find((x: G.Gain) => x.by === 'personel');
+  assert.ok(g.customers >= 9 && s.businesses[0].queue < 2, `${g.customers} müşteri`); assert.equal(g.profit, Math.floor(g.revenue / 5));
+  await pool.query('UPDATE stock SET shelf=0 WHERE business_id=$1', [p.biz]); await pool.query('UPDATE business SET queue=6 WHERE id=$1', [p.biz]); clock += 20_000;
+  assert.ok((await call('GET', '/api/state', p.token)).body.state.businesses[0].queue >= 6, 'boş rafta sıra bekler');
+  await pool.query('UPDATE stock SET shelf=1000 WHERE business_id=$1', [p.biz]); clock += G.HOUR;
+  const a = (await call('GET', '/api/state', p.token)).body.state.away; assert.ok(a.customers <= s.businesses[0].serveRate + 2, `kapalıyken ${a.customers}`);
   await invariants();
 });
 

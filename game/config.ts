@@ -2,7 +2,7 @@
  * Ekonomi yapılandırması. Para birimi: sanal dolar, tam sayı SENT.
  * Bir değer değişince CONFIG_VERSION artırılır; her defter kaydı bu sürümü taşır.
  */
-export const CONFIG_VERSION = '2026-12-25.1';
+export const CONFIG_VERSION = '2026-12-25.2';
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -158,6 +158,8 @@ export let REGISTERS = [1, 1, 2, 3, 4, 5];
 export const registers = (level: number) => REGISTERS[tierOf(level)];
 /** Bütün işletmelerde müşteri geliş çarpanı. */
 export let DEMAND_F = 1;
+/** Oyuncu oyunun başındayken müşteri bu kat sık gelir; aktif oynamanın karşılığı. */
+export let LIVE_DEMAND = 3;
 /** Temizlik 1 (temiz) ile bu taban arasındadır; bu kadar saatlik tam kapasite müşteri dükkânı tabana indirir. */
 export const CLEAN_MIN = 0.3;
 export const CLEAN_H = 6;
@@ -235,7 +237,7 @@ const readTuning = () => ({
   startCash: START_CASH, deposit: DEPOSIT, profitPermille: PROFIT_PERMILLE, openingStockH: OPENING_STOCK_H, depotH: DEPOT_H, offlineH: OFFLINE_H,
   payback: PAYBACK_H, upHours: UP_HOURS, tierLevel: TIER_LEVEL, slots: SLOTS, cancelRefund: UPGRADE_CANCEL_REFUND,
   hireH: HIRE_H, starLevel: STAR_LEVEL, wageF: WAGE_F, trainH: TRAIN_H, trainCostH: TRAIN_COST_H, branchF: BRANCH_F, branchH: BRANCH_H,
-  demandF: DEMAND_F, manualMs: MANUAL_MS, registers: REGISTERS, eff: EFF, roleLevel: ROLE_LEVEL, scene: SCENE,
+  demandF: DEMAND_F, liveDemand: LIVE_DEMAND, manualMs: MANUAL_MS, registers: REGISTERS, eff: EFF, roleLevel: ROLE_LEVEL, scene: SCENE,
   sectors: SECTORS, features: FEATURES, quests: QUESTS, titles: TITLES,
 });
 export type Tuning = ReturnType<typeof readTuning>;
@@ -251,7 +253,7 @@ export function applyTuning(t: Tuning, version: number) {
   START_CASH = t.startCash; DEPOSIT = t.deposit; PROFIT_PERMILLE = t.profitPermille; OPENING_STOCK_H = t.openingStockH; DEPOT_H = t.depotH; OFFLINE_H = t.offlineH;
   PAYBACK_H = t.payback; UP_HOURS = t.upHours; TIER_LEVEL = t.tierLevel; SLOTS = t.slots; UPGRADE_CANCEL_REFUND = t.cancelRefund;
   HIRE_H = t.hireH; STAR_LEVEL = t.starLevel; WAGE_F = t.wageF; TRAIN_H = t.trainH; TRAIN_COST_H = t.trainCostH; BRANCH_F = t.branchF; BRANCH_H = t.branchH;
-  DEMAND_F = t.demandF; MANUAL_MS = t.manualMs; REGISTERS = t.registers; EFF = t.eff; ROLE_LEVEL = t.roleLevel; SCENE = t.scene;
+  DEMAND_F = t.demandF; LIVE_DEMAND = t.liveDemand; MANUAL_MS = t.manualMs; REGISTERS = t.registers; EFF = t.eff; ROLE_LEVEL = t.roleLevel; SCENE = t.scene;
   SECTORS = t.sectors; FEATURES = t.features; QUESTS = t.quests; TITLES = t.titles;
   activeVersion = version;
 }
@@ -277,7 +279,7 @@ export function validateTuning(t: Tuning, prev: Tuning): string[] {
   list('Kademe seviyesi', t.tierLevel, 6, 1, 100, true); list('Personel yeri', t.slots, 30, 1, 5000, true);
   list('İşe alım bedeli', t.hireH, 6, 0, 1000); list('Yıldız seviyesi', t.starLevel, 6, 0, 100, true); list('Maaş katsayısı', t.wageF, 6, 0, 10);
   list('Eğitim süresi', t.trainH, 5, 0, 336); list('Eğitim bedeli', t.trainCostH, 5, 0, 1000); list('Şube maliyeti', t.branchF, 8, 0.1, 1e6); list('Şube açılışı', t.branchH, 8, 0, 336);
-  rng('Müşteri çarpanı', t.demandF, 0.1, 5, false); for (const [k, n] of [['serve', 'Hizmet süresi'], ['shelve', 'Raf süresi'], ['clean', 'Temizlik süresi']] as const) rng(n + ' (ms)', t.manualMs[k], 500, 60_000);
+  rng('Müşteri çarpanı', t.demandF, 0.1, 5, false); rng('Oyun açıkken müşteri çarpanı', t.liveDemand, 1, 10, false); for (const [k, n] of [['serve', 'Hizmet süresi'], ['shelve', 'Raf süresi'], ['clean', 'Temizlik süresi']] as const) rng(n + ' (ms)', t.manualMs[k], 500, 60_000);
   list('Kasa sayısı', t.registers, 6, 1, 5, true); list('Yıldız verimi', t.eff, 6, 0, 1); list('Görev seviyesi', t.roleLevel, ROLES.length, 1, 100, true); rng('Ekrandaki müşteri', t.scene.maxPeople, 0, 30);
   if (t.eff.some((x, i) => i && x <= t.eff[i - 1])) e.push('Yıldız arttıkça verim artmalı.');
   if (t.registers.some((x, i) => i && x < t.registers[i - 1])) e.push('Kasa sayısı kademe arttıkça azalamaz.');
