@@ -10,6 +10,9 @@ Adres: `https://ALAN_ADIN/admin/`. Oyun sunucusuyla aynı süreçte, ayrı oturu
 
 Girişini kaybeden sistem sahibi: `docker compose exec app node dist/admin-cli.js sifirla KULLANICI`
 
+## Sunucusuz deneme: GitHub Codespaces
+Depoda Code > Codespaces > Create codespace on main. Açılan terminale `./panel.sh` yaz. Panel ve oyun adresi ile geçici parola ekrana gelir. Port varsayılan olarak yalnız senin GitHub hesabına açıktır; herkese açık yapma. Uzun süre kullanılmayan codespace GitHub tarafından silinir, verisi kaybolur; gerçek oyuncular için kullanma.
+
 ## Roller
 | Rol | Özet |
 |---|---|

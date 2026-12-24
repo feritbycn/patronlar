@@ -20,7 +20,7 @@ before(async () => {
   root = makePool(BASE); await root.query(`CREATE DATABASE ${DB}`);
   const u = new URL(BASE); u.pathname = '/' + DB; url = u.href; pool = makePool(url); await migrate(pool);
   dir = await mkdtemp(join(tmpdir(), 'ps-'));
-  B = await buildApp({ pool, now: () => clock, rateMax: 1e6, authRateMax: 1e6, version: '9.9.9', admin: { secret: 'x'.repeat(40), secure: true, backupDir: dir, databaseUrl: url } });
+  B = await buildApp({ pool, now: () => clock, rateMax: 1e6, authRateMax: 1e6, version: '9.9.9', admin: { secret: 'x'.repeat(40), secure: true, backupDir: dir, databaseUrl: url, origins: ['https://izinli.example'] } });
 });
 after(async () => { await B.app.close(); await pool.end(); await new Promise((r) => setTimeout(r, 200)); await root.query(`DROP DATABASE ${DB}`); await root.end(); G.setConfigTimeline([]); G.useConfigAt(0); });
 
@@ -75,6 +75,8 @@ test('İstek güvenliği: çerezsiz, başlıksız ve başka kaynaktan istek redd
   assert.equal((await http('GET', '/admin/api/dashboard', p.h)).status, 401);
   assert.equal((await http('POST', '/admin/api/ops/player.adjust', { cookie: O.cookie }, {})).status, 403);
   assert.equal((await O.post('/ops/notice.cancel', {}, { origin: 'https://kotu.example' })).status, 403);
+  assert.equal((await O.post('/ops/notice.cancel', {}, { origin: 'null' })).status, 403);
+  assert.notEqual((await O.post('/ops/notice.cancel', {}, { origin: 'https://izinli.example' })).status, 403);
   for (const path of ['/dashboard', '/list/players', '/config', '/system', '/settings', '/admins', '/approvals', '/list/audit', '/players/' + p.id]) assert.equal((await http('GET', '/admin/api' + path)).status, 401, path);
 });
 

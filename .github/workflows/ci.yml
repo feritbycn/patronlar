@@ -34,6 +34,17 @@ jobs:
           sh ./backup.sh restore "$(ls backups/*.dump | head -1)"
           test "$(docker compose exec -T db psql -U patronlar -Atc 'select count(*) from admin_user')" = 1
           docker compose down -v
+      - name: Codespaces panelini dene
+        env: { CODESPACE_NAME: ci-test }
+        run: |
+          ./panel.sh > ilk.txt; PW="$(sed -n 's/^Geçici parola: //p' ilk.txt)"; echo "::add-mask::$PW"; test -n "$PW"
+          grep -q 'https://ci-test-3000.app.github.dev/admin/' ilk.txt
+          ./panel.sh | grep -q 'hesabın hazır'
+          giris() { curl -s -o y.json -w '%{http_code}' -H "Origin: $1" -H 'x-panel: 1' -H 'content-type: application/json' -d "{\"username\":\"yonetici\",\"password\":\"$PW\"}" http://localhost:3000/admin/api/login; }
+          test "$(giris https://ci-test-3000.app.github.dev)" = 200; grep -q '"stage":"setup"' y.json
+          test "$(giris http://localhost:3000)" = 200
+          test "$(giris https://kotu.example)" = 403
+          curl -sf http://localhost:3000/ | grep -q Patronlar
   android:
     needs: test
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

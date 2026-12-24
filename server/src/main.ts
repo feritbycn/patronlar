@@ -16,7 +16,7 @@ if (secret && secret.length < 32) { console.error('ADMIN_SECRET en az 32 karakte
 const version = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version as string;
 const { app, auth, live, cleanAdmin } = await buildApp({
   pool, logger: true, version,
-  admin: secret ? { secret, secure: process.env.ADMIN_INSECURE_COOKIE !== '1', backupDir: process.env.BACKUP_DIR || undefined, databaseUrl: url } : undefined, trustProxy: process.env.TRUST_PROXY === '1',
+  admin: secret ? { secret, secure: process.env.ADMIN_INSECURE_COOKIE !== '1', backupDir: process.env.BACKUP_DIR || undefined, databaseUrl: url, origins: (process.env.ADMIN_ORIGINS ?? '').split(',').map((x) => x.trim()).filter(Boolean) } : undefined, trustProxy: process.env.TRUST_PROXY === '1',
   origins: (process.env.APP_ORIGINS ?? '').split(',').map((x) => x.trim()).filter(Boolean),
 });
 const timers: NodeJS.Timeout[] = [];

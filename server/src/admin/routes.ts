@@ -105,7 +105,7 @@ async function runList(pool: pg.Pool, key: string, q: Q, limit: number, offset: 
   return { name: L.name, total, rows, cols: L.cols.map(({ key, label, type }) => ({ key, label, type })), filters: Object.entries(L.filters ?? {}).map(([k, x]) => ({ key: k, label: x[0] })), hasDate: !!L.date, sort: sort.key, dir: q.dir === 'asc' ? 'asc' : 'desc' };
 }
 
-export interface AdminOpts { pool: pg.Pool; live: Live; secret: string; secure: boolean; now: () => number; version: string; times: number[]; backupDir?: string; databaseUrl?: string; loginMax?: number }
+export interface AdminOpts { pool: pg.Pool; live: Live; secret: string; secure: boolean; now: () => number; version: string; times: number[]; backupDir?: string; databaseUrl?: string; loginMax?: number; origins?: string[] }
 
 export async function adminRoutes(app: FastifyInstance, o: AdminOpts) {
   const { pool, live, now } = o;
@@ -118,7 +118,8 @@ export async function adminRoutes(app: FastifyInstance, o: AdminOpts) {
     rep.header('cache-control', 'no-store');
     if (r.method !== 'GET' && r.headers['x-panel'] !== '1') throw new GameError('FORBIDDEN', 403);
     const org = r.headers.origin;
-    if (org && new URL(org).host !== r.headers.host) throw new GameError('FORBIDDEN', 403);
+    // Vekil Host başlığını değiştiriyorsa izinli adres ADMIN_ORIGINS ile açıkça verilir.
+    if (org && !(o.origins ?? []).includes(org) && (!URL.canParse(org) || new URL(org).host !== r.headers.host)) throw new GameError('FORBIDDEN', 403);
   });
   const slow = { rateLimit: { max: o.loginMax ?? 10, timeWindow: 60_000 } };
   const S = (n: number) => ({ type: 'string', maxLength: n });

@@ -1,0 +1,5 @@
+# Yalnız deneme: alan adı ve HTTPS vekili olmadan 3000 portundan açar. panel.sh kullanır.
+services:
+  app:
+    ports: [ "3000:3000" ]
+    environment: { ADMIN_ORIGINS: "${ADMIN_ORIGINS:-}" }

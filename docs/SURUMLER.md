@@ -1,5 +1,8 @@
 # Sürüm notları
 
+## 0.2.1
+- Yönetim paneli GitHub Codespaces'te tek komutla denenebilir (`./panel.sh`)
+
 ## 0.2.0
 - Web yönetim paneli: iki aşamalı giriş, rol ve yetki, silinemeyen işlem geçmişi
 - Oyuncu, bakiye, seviye, ceza, itiraz, işletme, ekonomi, kod, duyuru, risk, sıralama, sunucu ve yedek yönetimi

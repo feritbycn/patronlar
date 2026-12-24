@@ -14,7 +14,7 @@ import { adminRoutes } from './admin/routes.ts';
 
 export interface AppOpts { pool: pg.Pool; origins?: string[]; now?: () => number; logger?: boolean; rateMax?: number; authRateMax?: number; trustProxy?: boolean; version?: string;
   /** Yönetim paneli yalnız ADMIN_SECRET tanımlıysa açılır. */
-  admin?: { secret: string; secure: boolean; backupDir?: string; databaseUrl?: string } }
+  admin?: { secret: string; secure: boolean; backupDir?: string; databaseUrl?: string; origins?: string[] } }
 
 export async function buildApp(o: AppOpts) {
   const now = o.now ?? Date.now;
@@ -66,7 +66,7 @@ export async function buildApp(o: AppOpts) {
     if (r.url.startsWith('/api/') && !r.url.startsWith('/api/meta')) live.gate(r.headers['x-app-version'] as string | undefined);
   });
   app.addHook('onResponse', async (r, rep) => { if (r.url.startsWith('/api/')) { times.push(rep.elapsedTime); if (times.length > 1000) times.shift(); } });
-  if (o.admin) await app.register(async (sub) => { const a = await adminRoutes(sub, { pool: o.pool, live, now, times, version: o.version ?? '', secret: o.admin!.secret, secure: o.admin!.secure, backupDir: o.admin!.backupDir, databaseUrl: o.admin!.databaseUrl, loginMax: o.authRateMax }); cleaners.push(a.cleanup); }, { prefix: '/admin/api' });
+  if (o.admin) await app.register(async (sub) => { const a = await adminRoutes(sub, { pool: o.pool, live, now, times, version: o.version ?? '', secret: o.admin!.secret, secure: o.admin!.secure, backupDir: o.admin!.backupDir, databaseUrl: o.admin!.databaseUrl, origins: o.admin!.origins, loginMax: o.authRateMax }); cleaners.push(a.cleanup); }, { prefix: '/admin/api' });
 
   /** İstemcinin açılışta okuduğu genel bilgiler; gizli veri içermez. */
   app.get('/api/meta', async () => {

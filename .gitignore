@@ -6,3 +6,5 @@ backups/
 *.jks
 *.keystore
 !client/android/app/deneme.keystore
+ilk.txt
+y.json
