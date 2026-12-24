@@ -1,4 +1,4 @@
-# Patronlar Savaşı 0.1.0
+# Patronlar Savaşı 0.1.1
 
 Şartnamenin 1–4. aşamalarının oynanabilir çekirdeği. Kapsam, sapmalar ve eksikler: [docs/DURUM.md](docs/DURUM.md).
 
@@ -36,6 +36,12 @@ base64 -w0 patronlar.jks
 Çıktıyı ve parolaları Settings > Secrets and variables > Actions > **Secrets** altına ekle: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`patronlar`), `ANDROID_KEY_PASSWORD`. Anahtarı ve parolayı yedekle, depoya koyma. Mağazaya göndermeden önce `VITE_API_URL` tanımlı olsun.
 
 `client/android/app/deneme.keystore` yalnız deneme APK'sı içindir ve bilerek herkese açıktır.
+
+## Web
+Sunucusuz deneme sürümü tarayıcıda oynanır; ilerleme o tarayıcıda saklanır.
+
+- **GitHub Pages:** Settings > Pages > Source: "Deploy from a branch", Branch: `gh-pages`, klasör `/ (root)`, Save. Adres: https://feritbycn.github.io/patronlar/
+- **Hosting:** Releases sayfasındaki `PatronlarSavasi-web.zip` dosyasını `public_html` içine (veya bir alt klasöre) çıkar. PHP ya da veritabanı gerekmez.
 
 ## VPS
 Docker kurulu sunucuda alan adını VPS'e yönlendir, 80 ve 443 portlarını aç:

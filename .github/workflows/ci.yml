@@ -1,4 +1,4 @@
-name: Test, APK ve AAB
+name: Test, APK, AAB ve web
 on:
   push: { branches: [ main ] }
   pull_request: {}
@@ -63,10 +63,23 @@ jobs:
           cp client/android/app/build/outputs/apk/debug/app-debug.apk "cikti/PatronlarSavasi-$V.apk"
           cp client/android/app/build/outputs/bundle/release/app-release.aab "cikti/PatronlarSavasi-$V-$S.aab"
           echo "V=$V" >> "$GITHUB_ENV"; echo "S=$S" >> "$GITHUB_ENV"
+      - name: Web sürümünü derle
+        run: |
+          npm run build:demo -w client
+          touch client/dist-demo/.nojekyll
+          (cd client/dist-demo && zip -qr ../../cikti/PatronlarSavasi-web.zip . -x .nojekyll)
       - uses: actions/upload-artifact@v4
         with: { name: apk-ve-aab, path: cikti/ }
       - name: Sürüm sayfasına ekle
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          printf '%s\n\nAPK: telefona doğrudan kurulur, yeni sürüm eskisinin üzerine yüklenir.\nAAB (%s): Play Console içindir.\n' "$MODE" "$S" > not.md
+          printf '%s\n\nAPK: telefona doğrudan kurulur, yeni sürüm eskisinin üzerine yüklenir.\nAAB (%s): Play Console içindir.\nWeb: zip içindekileri hostingde public_html klasörüne çıkar.\n' "$MODE" "$S" > not.md
           gh release create "v$V" cikti/* --target "$GITHUB_SHA" --title "Patronlar Savaşı $V" --notes-file not.md
+      - name: GitHub Pages dalını güncelle
+        working-directory: client/dist-demo
+        run: |
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Web $V"
+          git -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push -qf "https://github.com/$GITHUB_REPOSITORY.git" gh-pages
+        env: { GH_TOKEN: "${{ github.token }}" }
