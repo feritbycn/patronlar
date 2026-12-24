@@ -28,7 +28,7 @@ export class Stage {
   L!: Layout; s!: Snap; private q: Quality = 'mid'; private w = 0; private h = 0; private dpr = 1;
   private actors: Actor[] = []; private pops: Pop[] = []; private raf = 0; private last = 0; private uid = 1; private spawnAt = 0; private autoAt: number[] = [];
   private cam = { k: 1, x: 0, y: 0 }; private aim: { k: number; x: number; y: number } | null = null; private flash = 0; private fresh = new Map<number, number>(); private boards: Board[] = [];
-  private busyReg = new Map<number, number>(); private on = false; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches; ready = false; onReady?: () => void; onFail?: () => void; onCam?: (k: number) => void;
+  private busyReg = new Map<number, [number, number]>(); private on = false; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches; ready = false; onReady?: () => void; onFail?: () => void; onCam?: (k: number) => void;
   constructor(cv: HTMLCanvasElement, url: (id: string) => string) { this.cv = cv; this.c = cv.getContext('2d')!; this.url = url; }
 
   /* ---- Görseller ---- */
@@ -86,12 +86,27 @@ export class Stage {
   private feel(a: Actor, m: string) { a.mood = m; a.moodT = 1.8; }
 
   /* ---- Oyuncunun ve personelin işleri ---- */
-  /** Dokunuşa hemen karşılık verir; para yazısı sunucu onayında çıkar. */
-  serve(n?: number, ms = 1000): number { const free = this.L.registers.map((_, i) => i).filter((i) => !this.busyReg.has(i)); const r = n !== undefined && !this.busyReg.has(n) ? n : free.find((i) => this.front(i)) ?? free[0]; if (r === undefined) return -1; this.busyReg.set(r, ms / 1000); const f = this.front(r) ?? this.nearest(); if (f) this.pay(f, r, ms / 1000); const p = this.actors.find((a) => a.role === 'patron'), k = this.actors.find((a) => a.role === 'kasa' && a.reg === r) ?? p; if (k && !k.path.length && !k.plan.length) k.plan.push({ wait: ms / 1000, anim: 'calis', face: 0 }); this.kick(); return r; }
+  /** Kasaya müşteri çağırır. go, müşteri kasaya VARINCA çalışır; satış isteği ancak o anda gönderilir. Uygun kasa yoksa false. */
+  serve(n: number | undefined, ms: number, go: () => Promise<boolean>): boolean {
+    const free = this.L.registers.map((_, i) => i).filter((i) => !this.busyReg.has(i) && !this.actors.some((a) => a.stage === 'pay' && a.reg === i)); const r = n !== undefined && free.includes(n) ? n : free.find((i) => this.front(i)) ?? free[0]; if (r === undefined) return false;
+    const f = this.front(r) ?? this.nearest() ?? this.customer(); this.pay(f, r, ms / 1000, go); this.kick(); return true;
+  }
+  get running() { return this.on && this.ready; }
   private front(r: number) { return this.actors.filter((a) => a.stage === 'queue' && a.reg === r).sort((a, b) => a.slot! - b.slot!)[0]; }
   private nearest() { return this.actors.filter((a) => a.stage === 'shop' || a.stage === 'queue').sort((a, b) => a.x + Math.abs(a.y - this.L.n) - b.x - Math.abs(b.y - this.L.n))[0]; }
-  private pay(a: Actor, reg: number, sec: number) { a.stage = 'pay'; a.reg = reg; const at = this.slot(reg, 0); a.slot = 0; a.path = []; a.plan = []; if (Math.hypot(a.x - at.x, a.y - at.y) > 0.2) a.plan.push({ to: at, fast: 2.4 }); a.plan.push({ wait: sec * 0.8, anim: 'uzan', face: 1, then: () => this.leave(a) }); for (const x of this.actors) if (x !== a && x.stage === 'queue' && x.reg === reg && x.slot! >= 0) { x.slot = Math.max(0, x.slot! - 1); } }
+  private pay(a: Actor, reg: number, sec: number, go?: () => Promise<boolean>) {
+    const was = a.reg, k0 = a.slot ?? -1, queued = a.stage === 'queue'; a.stage = 'pay'; a.reg = reg; a.slot = 0; a.path = []; a.wait = 0; a.plan = []; const at = this.slot(reg, 0);
+    if (queued && was !== reg) for (const x of this.actors) if (x !== a && x.stage === 'queue' && x.reg === was && x.slot! > k0) x.slot!--;
+    a.plan.push({ to: at, fast: 2.4 }, { wait: 0.02, anim: 'dur', face: 1, then: () => {
+      this.busyReg.set(reg, [sec, sec]); const k = this.actors.find((x) => x.role === 'kasa' && x.reg === reg) ?? this.actors.find((x) => x.role === 'patron'); if (k && !k.path.length && (k.role === 'kasa' || !k.plan.length)) { k.plan = [{ wait: sec, anim: 'calis', face: 0 }]; k.wait = 0; }
+      if (!go) { a.plan.push({ wait: sec, anim: 'uzan', face: 1, then: () => { this.staffPaid(reg); this.leave(a); } }); return; }
+      // Elle satış: müşteri, sunucu satışı onaylayınca kasadan ayrılır.
+      a.owed = true; a.plan.push({ wait: 4, anim: 'uzan', face: 1, then: () => { a.owed = false; this.leave(a); } });
+      void go().then((ok) => { if (!ok && a.owed) { a.owed = false; a.plan = []; a.wait = 0; a.stage = 'queue'; this.busyReg.delete(reg); } });
+    } });
+  }
   private leave(a: Actor) {
+    for (const x of this.actors) if (x !== a && x.stage === 'queue' && x.reg === a.reg) x.slot = Math.max(0, x.slot! - 1); // sıra ancak kasa boşalınca ilerler
     a.slot = -1; a.stage = 'leave'; this.feel(a, (a.since ?? 0) > 14 ? 'saat' : this.s.happy >= 3.4 ? 'kalp' : 'saat'); const taken = new Set(this.actors.map((x) => x.seat)), i = this.L.seats.findIndex((_, k) => !taken.has(k));
     if (i >= 0 && Math.random() < 0.6) { const s = this.L.seats[i]; a.seat = i; a.stage = 'sit'; a.plan.push({ to: { x: s.x, y: s.y - 0.7 }, carry: 'torba' }, { wait: 6 + Math.random() * 7, anim: 'otur', face: s.dir, then: () => { a.seat = undefined; a.stage = 'leave'; a.y = s.y - 0.7; } }); }
     a.plan.push({ to: { x: 3.9, y: this.slot(a.reg ?? 0, 0).y - 0.5 }, carry: 'torba' }, { to: { x: this.L.n + 0.65, y: Math.random() < 0.5 ? 0.5 : this.L.n + 0.8 }, carry: 'torba', then: () => (a.dead = true) });
@@ -102,8 +117,22 @@ export class Stage {
   private fillOf(p: string) { const l = this.s.stock[p]; return l ? l.shelf / Math.max(1, l.cap) : 0; }
   private mess() { return this.L.dirt.slice(0, this.s.clean > 0.8 ? 0 : Math.ceil((0.8 - this.s.clean) / 0.17)); }
   private delivery() { const a = this.spawn('teslimat', { x: this.L.n + 0.65, y: 0.5 }); a.role = 'kurye'; a.plan = [{ to: this.L.depot, carry: 'tasi', fast: 1.5 }, { wait: 0.6, anim: 'dur', face: 1 }, { to: { x: this.L.n + 0.65, y: this.L.n + 0.8 }, fast: 1.4, then: () => (a.dead = true) }]; }
-  /** Onaylı kazanç: kasanın üstünde yazı. Dönen nokta, uçan para için ekran konumudur. */
-  gain(g: Gain, lines: [string, string][]): Spot { const reg = g.by === 'sen' ? [...this.busyReg.keys()][0] ?? 0 : Math.floor(Math.random() * Math.max(1, Math.min(this.L.registers.length, this.s.staff.kasa ?? 1))), r = this.L.registers[reg] ?? this.L.registers[0]; if (g.type === 'serve') { if (this.pops.length > 3) this.pops.shift(); for (const p of this.pops) if (p.x === r.x && p.y === r.y) { p.t = Math.max(p.t, 1.45); p.up += 50; } this.pops.push({ up: 0, x: r.x, y: r.y, z: 1.55, t: 0, lines }); } this.kick(); return this.screen(r.x, r.y, 1.6); }
+  /** Onaylı kazanç ekranda, müşteri kasada öderken gösterilir; o ana kadar bekler. */
+  onPaid?: (g: Gain, at: Spot) => [string, string][];
+  private wait: { g: Gain; age: number }[] = [];
+  gain(g: Gain) {
+    if (g.type !== 'serve') { this.onPaid?.(g, { x: 0, y: 0 }); return; }
+    if (g.by === 'sen') { const a = this.actors.filter((x) => x.owed).sort((x, y) => x.wait - y.wait)[0]; this.show(g, a?.reg ?? 0); if (a) a.wait = Math.min(a.wait, 0.12); } else this.wait.push({ g: { ...g }, age: 0 });
+    this.kick();
+  }
+  /** Kasiyerin topladığı kazanç, sıradaki ödemelere bölünerek gösterilir; toplam değişmez. */
+  private staffPaid(reg: number) {
+    const w = this.wait[0]; if (!w) return; const g = w.g, cash = Math.max(1, Math.min(this.L.registers.length, this.s.staff.kasa ?? 1)), n = Math.min(g.customers, Math.max(1, Math.ceil(g.customers / Math.max(1, Math.floor((10 / this.gap()) * cash))))), f = n / Math.max(1, g.customers), last = n >= g.customers;
+    const part: Gain = { ...g, id: g.id + ':' + g.customers, customers: n, revenue: last ? g.revenue : Math.floor(g.revenue * f), profit: last ? g.profit : Math.floor(g.profit * f), exp: last ? g.exp : Math.floor(g.exp * f) };
+    g.customers -= n; g.revenue -= part.revenue; g.profit -= part.profit; g.exp -= part.exp; w.age = 0; if (last) this.wait.shift(); this.show(part, reg);
+  }
+  private gap() { const cash = Math.min(this.L.registers.length, this.s.staff.kasa ?? 0); return Math.max(1.7, Math.min(9, (3600 * cash) / Math.max(1, this.s.serveRate))); }
+  private show(g: Gain, reg: number) { const r = this.L.registers[reg] ?? this.L.registers[0], lines = this.onPaid?.(g, this.screen(r.x, r.y, 1.6)) ?? []; for (const p of this.pops) if (p.x === r.x && p.y === r.y) { p.t = Math.max(p.t, 1.45); p.up += 50; } if (this.pops.length > 3) this.pops.shift(); this.pops.push({ up: 0, x: r.x, y: r.y, z: 1.55, t: 0, lines }); }
 
   /** Boşta kalan personele rolüne uygun iş verir. */
   private think(a: Actor, dt: number) {
@@ -135,13 +164,15 @@ export class Stage {
     if (j.anim === 'otur' && a.seat !== undefined) { const s = this.L.seats[a.seat]; a.x = s.x; a.y = s.y; }
   }
   private step(dt: number) {
-    const s = this.s; for (const [k, v] of this.busyReg) { if (v - dt <= 0) this.busyReg.delete(k); else this.busyReg.set(k, v - dt); }
+    const s = this.s; for (const [k, v] of this.busyReg) { v[0] -= dt; if (v[0] <= 0) this.busyReg.delete(k); }
+    // Uzun süre ödeme yapan müşteri olmazsa bekleyen kazanç yazısız eklenir; bakiye geride kalmaz.
+    for (const w of [...this.wait]) { w.age += dt; if (w.age > 25) { this.wait.splice(this.wait.indexOf(w), 1); this.onPaid?.({ ...w.g, type: 'shelve' }, { x: 0, y: 0 }); } }
     // Gelen müşteri: sunucudaki sıra ve geliş hızına göre, ekrandaki sınırla.
     this.spawnAt -= dt; const inside = this.actors.filter((a) => a.stage && (a.stage === 'shop' || a.stage === 'queue')).length, all = this.actors.filter((a) => a.stage && !a.dead).length;
     if (this.spawnAt <= 0 && inside < this.target() && all < s.people + 4) { this.enter(); this.spawnAt = 0.7 + Math.random() * 0.8; }
     // Kasiyerler sıradakine kendileri hizmet eder; hız gerçek kapasiteye bağlıdır.
-    const cash = Math.min(this.L.registers.length, s.staff.kasa ?? 0), gap = Math.max(1.7, Math.min(9, (3600 * cash) / Math.max(1, s.serveRate)));
-    for (let r = 0; r < cash; r++) { this.autoAt[r] = (this.autoAt[r] ?? Math.random() * gap) - dt; const f = this.front(r); if (this.autoAt[r] <= 0 && f && !f.path.length && !this.busyReg.has(r)) { this.autoAt[r] = gap; this.busyReg.set(r, 1.3); this.pay(f, r, 1.3); const k = this.actors.find((a) => a.role === 'kasa' && a.reg === r); if (k) { k.plan = [{ wait: 1.3, anim: 'calis', face: 0 }]; k.wait = 0; } } }
+    const cash = Math.min(this.L.registers.length, s.staff.kasa ?? 0), gap = this.gap();
+    for (let r = 0; r < cash; r++) { this.autoAt[r] = (this.autoAt[r] ?? Math.random() * gap) - dt; const f = this.front(r); const at = this.slot(r, 0); if (this.autoAt[r] <= 0 && f && Math.hypot(f.x - at.x, f.y - at.y) < 0.15 && !this.busyReg.has(r) && !this.actors.some((a) => a.stage === 'pay' && a.reg === r)) { this.autoAt[r] = gap; this.pay(f, r, 1.2); } }
     for (const a of this.actors) this.move(a, dt); this.actors = this.actors.filter((a) => !(a.dead && a.alpha <= 0));
     for (const p of this.pops) p.t += dt; this.pops = this.pops.filter((p) => p.t < 1.9); if (this.flash > 0) this.flash = Math.max(0, this.flash - dt * 0.9); for (const [k, v] of this.fresh) if (v + dt * 1.6 >= 1) this.fresh.delete(k); else this.fresh.set(k, v + dt * 1.6);
     if (this.aim) { const c = this.cam, e = 1 - Math.exp(-dt * 9); c.k += (this.aim.k - c.k) * e; c.x += (this.aim.x - c.x) * e; c.y += (this.aim.y - c.y) * e; if (Math.abs(this.aim.k - c.k) < 0.004) { Object.assign(c, this.aim); this.aim = null; } }
@@ -160,6 +191,8 @@ export class Stage {
   /* ---- Çizim ---- */
   start() { this.on = true; this.kick(); }
   stop() { this.on = false; cancelAnimationFrame(this.raf); this.raf = 0; }
+  /** Ekran kapanınca bekleyen yazılar bırakılır. */
+  drop() { this.wait = []; }
   destroy() { this.stop(); this.img.clear(); }
   private kick() { if (this.on && !this.raf && this.ready) this.raf = requestAnimationFrame(this.loop); }
   private loop = (t: number) => {
@@ -193,7 +226,7 @@ export class Stage {
     people(zero); L.order.forEach((k, i) => { const it = L.items[k], f = this.fresh.get(k), e = f === undefined ? 0 : (1 - f) ** 2 * 150 * Math.abs(Math.cos(f * 6)); this.sprite(it.sheet, this.name(k), it.x, it.y, false, f === undefined ? 1 : Math.min(1, f * 3), e); people(slots[i]); });
     if (s.building) { this.sprite('e-ortak', 'koni', L.n - 0.5, L.n + 0.6); this.sprite('e-ortak', 'koliler', L.n - 1.5, L.n + 0.45); this.sprite('e-ortak', 'koni', L.n - 2.3, L.n + 0.6); }
     const u = 1 / o.f; // yazı ve simgeler yakınlaşmadan bağımsız boyda
-    for (const [i, v] of this.busyReg) { const g = L.registers[i]; if (!g) continue; const x = (g.y - g.x) * KX, y = (g.x + g.y) * KY - 1.85 * KZ; c.beginPath(); c.arc(x, y, 11 * u, 0, 7); c.fillStyle = '#0c1826d9'; c.fill(); c.beginPath(); c.arc(x, y, 8 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - Math.min(1, v))); c.lineWidth = 3.4 * u; c.strokeStyle = '#25c686'; c.stroke(); }
+    for (const [i, v] of this.busyReg) { const g = L.registers[i]; if (!g) continue; const x = (g.y - g.x) * KX, y = (g.x + g.y) * KY - 1.85 * KZ; c.beginPath(); c.arc(x, y, 11 * u, 0, 7); c.fillStyle = '#0c1826d9'; c.fill(); c.beginPath(); c.arc(x, y, 8 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - v[0] / v[1])); c.lineWidth = 3.4 * u; c.strokeStyle = '#25c686'; c.stroke(); }
     for (const [x, y, z, i] of tips) this.bubble((y - x) * KX, (x + y) * KY - z * KZ - Math.sin(t * 2.6 + x) * 3 * u, u, i, 15);
     for (const a of this.actors) if (a.mood && a.moodT) { c.globalAlpha = Math.min(1, a.moodT * 3); this.bubble((a.y - a.x) * KX, (a.x + a.y) * KY - 1.85 * KZ, u, a.mood, 9.5); c.globalAlpha = 1; }
     c.textAlign = 'center'; for (const p of this.pops) { const k = p.t / 1.9, x = (p.y - p.x) * KX, y = (p.x + p.y) * KY - p.z * KZ - (34 * (1 - (1 - k) ** 3) + p.up) * u; c.globalAlpha = Math.min(1, p.t * 8, (1 - k) * 4); p.lines.forEach(([m, col], i) => { c.font = `750 ${(i ? 12.5 : 17) * u}px "Archivo Variable",system-ui,sans-serif`; const yy = y + (i ? 5 + i * 15 : 0) * u; c.lineWidth = 4 * u; c.lineJoin = 'round'; c.strokeStyle = '#0c1826'; c.strokeText(m, x, yy); c.fillStyle = col; c.fillText(m, x, yy); }); c.globalAlpha = 1; }

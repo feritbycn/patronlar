@@ -1,5 +1,9 @@
 # Sürüm notları
 
+## 0.5.1
+- Düzeltme: kasa, müşteri başına gelmeden çalışmıyor. Elle satışta istek müşteri kasaya varınca gider; kasiyerin kazancı da müşteri öderken yazılır, üstteki bakiye o anda artar
+- Android durum çubuğundaki saat ve simgeler koyu zeminde okunur
+
 ## 0.5.0
 - **Canlı işletme sahnesi:** dükkânın içi izometrik ve hareketli. Müşteriler girer, reyona bakar, ürün alır, kasada sıraya geçer, öder ve torbasıyla çıkar; kafe ve hızlı yemekte masaya oturur. Market, fırın, kafe ve hızlı yemeğin kendi mekânı, ekipmanı ve ürünleri vardır
 - Kasaya, rafa, depoya, personele, yerdeki kire ve teslimatçıya dokunulabilir; aynı işlerin düğmeleri de durur

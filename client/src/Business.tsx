@@ -6,7 +6,7 @@ import {
 } from '@ps/game';
 import { api } from './api.ts';
 import { LiveScene, roleName as roleIn, work } from './Scene.tsx';
-import { onGain, useGame, useTick, type Biz, type BizTab } from './ctx.tsx';
+import { onGain, useGame, useHeld, useTick, type Biz, type BizTab } from './ctx.tsx';
 import { date, dur, money, num, pct, perH, productName, short, tierName } from './fmt.ts';
 import { place, t, tx } from './i18n.ts';
 import { zoneName } from './Start.tsx';
@@ -32,7 +32,7 @@ function Work({ b }: { b: Biz }) {
   useEffect(() => { const i = setInterval(() => { if (!document.hidden) setMin((x) => x + 1); }, 60_000); return () => clearInterval(i); }, []);
   useEffect(() => { setPlus({ c: 0, p: 0 }); }, [rep]);
   useEffect(() => onGain((n) => { if (n.businessId === b.id) setPlus((x) => ({ c: x.c + n.customers, p: x.p + n.profit })); }), [b.id]);
-  const day = rep?.[0], net = (day ? day.profit - day.extra : 0) + plus.p;
+  const late = useHeld()[b.id] ?? { c: 0, p: 0 }, day = rep?.[0], net = (day ? day.profit - day.extra : 0) + plus.p - late.p;
   const jobBtn = (type: JobType, icon: ReactNode, label: string, sub: string, off: boolean, max = 1) => {
     const l = g.s.jobs.filter((j) => j.businessId === b.id && j.type === type && j.endAt > now), j = l[0], p = j ? Math.min(1, (now - j.startAt) / (j.endAt - j.startAt)) : 0;
     return <button type="button" className={`job ${type}`} disabled={!open || off} aria-busy={l.length >= max} onClick={() => work[type](g, b)}><i style={{ transform: `scaleX(${p})` }} />{icon}<span><b>{label}</b><small>{sub}</small></span></button>;
@@ -40,7 +40,7 @@ function Work({ b }: { b: Biz }) {
   const cell = (k: string, v: ReactNode, tone = '') => <div><small>{k}</small><b className={tone}>{v}</b></div>;
   return <>
     <LiveScene b={b} />
-    <div className="stats">{cell(t('sc.waiting'), <bdi dir="ltr">{num(Math.floor(q))} / {num(b.queueCap)}</bdi>, q >= b.queueCap - 0.5 ? 'warn' : '')}{cell(t('sc.served'), num((day?.customers ?? 0) + plus.c))}{cell(t('sc.shelf'), pct(cap ? shelf / cap : 0), shelf < cap * 0.15 ? 'bad' : '')}{cell(t('sc.net1'), short(net), net < 0 ? 'bad' : 'good')}{cell(t('sc.staff'), <bdi dir="ltr">{b.heads} / {b.slots}</bdi>)}{cell(t('sc.clean'), pct(b.clean), b.clean < 0.5 ? 'warn' : '')}</div>
+    <div className="stats">{cell(t('sc.waiting'), <bdi dir="ltr">{num(Math.floor(q))} / {num(b.queueCap)}</bdi>, q >= b.queueCap - 0.5 ? 'warn' : '')}{cell(t('sc.served'), num(Math.max(0, (day?.customers ?? 0) + plus.c - late.c)))}{cell(t('sc.shelf'), pct(cap ? shelf / cap : 0), shelf < cap * 0.15 ? 'bad' : '')}{cell(t('sc.net1'), short(net), net < 0 ? 'bad' : 'good')}{cell(t('sc.staff'), <bdi dir="ltr">{b.heads} / {b.slots}</bdi>)}{cell(t('sc.clean'), pct(b.clean), b.clean < 0.5 ? 'warn' : '')}</div>
     {b.upgrade && <Timer start={b.upgrade.startAt} end={b.upgrade.endAt} label={t('work.upgrading')} />}
     <div className="jobs">
       {jobBtn('serve', <Img id="i06" size={44} />, batch > 1 ? t('work.serveN', { n: batch }) : t('work.serve'), shelf < 1 ? t('work.needShelf') : q < 1 ? t('work.needCust') : b.registers > 1 ? t('work.regs', { n: b.registers }) : has('kasa') ? t('work.help', { t: dur(MANUAL_MS.serve) }) : t('work.takes', { t: dur(MANUAL_MS.serve) }), q < 1 || shelf < 1, b.registers)}

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { BusinessView, GameState, Gain } from '@ps/game';
 
 export type Tab = 'home' | 'biz' | 'trade' | 'clan' | 'profile';
@@ -20,6 +20,12 @@ export function useTick(ms = 1000) {
   useEffect(() => { const i = setInterval(() => { if (!document.hidden) set((x) => x + 1); }, ms); return () => clearInterval(i); }, [ms]);
 }
 export type Biz = BusinessView;
+/** Onaylanmış ama sahnede müşterisi henüz ödememiş kazanç. Üst bakiye ve günlük rakamlar bunu, ödeme görününce ekler. */
+let held: Record<string, { c: number; p: number }> = {}; const heldEars = new Set<() => void>();
+const setHeld = (n: typeof held) => { held = n; heldEars.forEach((f) => f()); };
+export const hold = (biz: string, c: number, p: number) => { const o = held[biz] ?? { c: 0, p: 0 }; setHeld({ ...held, [biz]: { c: Math.max(0, o.c + c), p: Math.max(0, o.p + p) } }); };
+export const release = (biz: string) => { const { [biz]: _, ...n } = held; setHeld(n); };
+export const useHeld = () => useSyncExternalStore((f) => { heldEars.add(f); return () => { heldEars.delete(f); }; }, () => held);
 /** Sunucunun onayladığı kazançlar; sahne bunları dinler. */
 const ears = new Set<(g: Gain) => void>(), heard = new Set<string>();
 export const onGain = (f: (g: Gain) => void) => { ears.add(f); return () => { ears.delete(f); }; };

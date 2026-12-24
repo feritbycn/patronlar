@@ -7,7 +7,7 @@ import { startLang, t, useLang } from './i18n.ts';
 import { CityPage, MapPage } from './Places.tsx';
 import { APP_VERSION, api } from './api.ts';
 import { Blocked, Bell, type Block } from './Notice.tsx';
-import { GameCtx, tellGains, useGame, type Ctx, type Route, type Tab } from './ctx.tsx';
+import { GameCtx, tellGains, useGame, useHeld, type Ctx, type Route, type Tab } from './ctx.tsx';
 import { dur, errText, featInfo, featName, join, money, num, productName, short, titleName } from './fmt.ts';
 import { Btn, Img, Logo, Row, Sheet } from './ui.tsx';
 import { Company, Login, NewBusiness } from './Start.tsx';
@@ -112,7 +112,7 @@ function App() {
   </GameCtx.Provider>;
 }
 function TopBar() {
-  const g = useGame(), { player: p, balances: b } = g.s;
+  const g = useGame(), { player: p, balances } = g.s, late = Object.values(useHeld()).reduce((a, x) => a + x.p, 0), b = { ...balances, usd: Math.max(0, balances.usd - late) };
   const coin = (id: string, name: string, v: string, info: ReactNode) => <button type="button" onClick={() => g.sheet(<><h2>{name}</h2>{info}</>)} aria-label={`${name}: ${v}`}><Img id={id} size={26} /><b>{v}</b></button>;
   return <header className="top"><div className="mer"><button type="button" className="me" onClick={() => g.go({ tab: 'profile' })}><Logo n={p.logo} size={48} /><span><b>{p.company}</b><small>{t('c.levelTitle', { n: p.level, title: titleName(p.level) })}</small><i className="lvl"><i style={{ transform: `scaleX(${p.expInto / p.expNeed})` }} /></i></span></button>{!api.demo && <Bell />}</div>
     <div className="coins">{coin('r01', t('cur.usd'), short(b.usd), <><Row k={t('cur.exact')} v={money(b.usd)} /><p>{t('cur.usdInfo')}</p><Btn kind="plain" onClick={() => { g.sheet(null); g.go({ tab: 'profile', page: 'ledger' }); }}>{t('led.title')}</Btn></>)}

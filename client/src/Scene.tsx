@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { DoorOpen, Maximize, Minus, Plus, Settings2, Store } from 'lucide-react';
 import { MANUAL_MS, SCENE, sectorOf, type Gain, type Role } from '@ps/game';
 import { api, type Sponsor } from './api.ts';
-import { onGain, useGame, type Biz } from './ctx.tsx';
+import { hold, onGain, release, useGame, type Biz } from './ctx.tsx';
 import { money, num, pct, productName } from './fmt.ts';
 import { t } from './i18n.ts';
 import { local } from './local.ts';
@@ -31,12 +31,13 @@ export function LiveScene({ b }: { b: Biz }) {
     st.current = x; x.iconUrl = asset; x.onReady = () => setMode('on'); x.onFail = () => setMode('off'); x.onCam = setK; x.quality(q); x.update(snap());
     const ro = new ResizeObserver(([e]) => x.size(e.contentRect.width, e.contentRect.height)); ro.observe(box.current!);
     // Ekran dışındayken veya uygulama arkadayken çizim durur.
-    let seen = true; const run = () => (seen && !document.hidden ? x.start() : x.stop()); const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }); io.observe(box.current!); document.addEventListener('visibilitychange', run); run();
+    let seen = true; const run = () => { if (seen && !document.hidden) x.start(); else { x.stop(); x.drop(); release(b.id); } }; const io = new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }); io.observe(box.current!); document.addEventListener('visibilitychange', run); run();
     const tick = setInterval(() => { if (!document.hidden && seen) x.update(snap()); }, 500);
-    const stop = onGain((n) => { if (n.businessId !== B.current.id) return; const p = x.gain(n, lines(n)); if (n.type === 'serve' && !document.hidden && seen) fly(box.current!, p); });
+    x.onPaid = (n, p) => { hold(b.id, -n.customers, -n.profit); if (n.type === 'serve') fly(box.current!, p); return lines(n); };
+    const stop = onGain((n) => { if (n.businessId !== b.id || !x.running) return; hold(b.id, n.customers, n.profit); x.gain(n); });
     const wheel = (e: WheelEvent) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); const r = box.current!.getBoundingClientRect(); x.zoom(Math.exp(-e.deltaY * 0.003), e.clientX - r.left, e.clientY - r.top); }; const el = box.current!; el.addEventListener('wheel', wheel, { passive: false });
     if (import.meta.env.MODE === 'demo' || import.meta.env.DEV) (window as unknown as { __stage?: Stage }).__stage = x;
-    return () => { ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', run); clearInterval(tick); stop(); el.removeEventListener('wheel', wheel); x.destroy(); st.current = null; };
+    return () => { ro.disconnect(); io.disconnect(); document.removeEventListener('visibilitychange', run); clearInterval(tick); stop(); el.removeEventListener('wheel', wheel); x.destroy(); release(b.id); st.current = null; };
   }, [b.id]);
   useEffect(() => { st.current?.update(snap()); }, [b, g.s]);
   useEffect(() => { st.current?.quality(q); }, [q]);
@@ -93,7 +94,9 @@ export const work = {
     const now = g.now(), busy = g.s.jobs.filter((j) => j.businessId === b.id && j.type === 'serve' && j.endAt > now).length;
     if (busy >= b.registers) return; if (!b.stock.some((l) => l.shelf > 0)) { g.toast(t('err.SHELF_EMPTY'), true); return; }
     if (liveQueue(b, now, g.s.serverNow) < 1) { g.toast(t('err.NO_CUSTOMER')); return; }
-    stages.get(b.id)?.()?.serve(reg, MANUAL_MS.serve); void g.act('serve', { businessId: b.id });
+    const x = stages.get(b.id)?.(), send = () => g.act('serve', { businessId: b.id });
+    // Sahne açıksa satış, müşteri kasaya varınca başlar; sahne görünmüyorsa hemen gönderilir.
+    if (x?.running) x.serve(reg, MANUAL_MS.serve, send); else void send();
   },
   shelve(g: ReturnType<typeof useGame>, b: Biz, product?: string) { if (g.s.jobs.some((j) => j.businessId === b.id && j.type === 'shelve' && j.endAt > g.now())) return; stages.get(b.id)?.()?.shelve(product); void g.act('shelve', { businessId: b.id }); },
   clean(g: ReturnType<typeof useGame>, b: Biz) { if (g.s.jobs.some((j) => j.businessId === b.id && j.type === 'clean' && j.endAt > g.now())) return; stages.get(b.id)?.()?.clean(); void g.act('clean', { businessId: b.id }); },
