@@ -18,7 +18,9 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /* ---------- Liste tanımları: arayüz, sıralama ve dışa aktarma aynı kaynağı kullanır ---------- */
 interface List { perm: string; name: string; from: string; id: string; cols: (Col & { sql: string })[]; search: string[]; filters?: Record<string, [string, string]>; date?: string; sort: string }
-const SEEN = '(extract(epoch from now())*1000)::bigint';
+/** Sorguda sunucu saatiyle değiştirilir; tüm sistem tek saat kullanır. */
+const SEEN = '__NOW__::bigint', TODAY = "(to_timestamp(__NOW__/1000.0) AT TIME ZONE 'UTC')";
+const at = (sql: string, t: number) => sql.replaceAll('__NOW__', String(Math.floor(t)));
 const ACTIVE = `(x.revoked_at IS NULL AND x.starts_at<=${SEEN} AND (x.ends_at IS NULL OR x.ends_at>${SEEN}))`;
 const bal = (k: string) => `COALESCE((SELECT balance FROM account WHERE id='p:'||p.id||':${k}'),0)`;
 const RISK = `LEAST(100,COALESCE((SELECT sum(score) FROM risk_event r WHERE r.player_id=p.id AND r.status<>'temiz' AND r.at>${SEEN}-2592000000),0))`;
@@ -27,13 +29,13 @@ const col = (key: string, label: string, sql: string, type?: Col['type']) => ({ 
 export const LISTS: Record<string, List> = {
   players: {
     perm: 'player.view', name: 'Oyuncular', from: 'player p JOIN app_user u ON u.id=p.id', id: 'p.id', search: ['p.id::text', 'u.username', 'p.company', 'p.name'], date: 'p.created_at', sort: 'last_seen',
-    filters: { online: ['Çevrimiçi', `p.last_seen>${SEEN}-120000`], bugun: ['Bugün aktif', "EXISTS (SELECT 1 FROM player_day d WHERE d.player_id=p.id AND d.day=(now() AT TIME ZONE 'UTC')::date)"], hafta: ['Son 7 gün aktif', `p.last_seen>${SEEN}-604800000`], pasif: ['30 gündür pasif', `p.last_seen<${SEEN}-2592000000`], yasakli: ['Yasaklı', `EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type='hesap' AND ${ACTIVE})`], cezali: ['Etkin cezası olan', `EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type<>'uyari' AND ${ACTIVE})`], supheli: ['Risk 30 ve üstü', `${RISK}>=30`] },
+    filters: { online: ['Çevrimiçi', `p.last_seen>${SEEN}-120000`], bugun: ['Bugün aktif', `EXISTS (SELECT 1 FROM player_day d WHERE d.player_id=p.id AND d.day=${TODAY}::date)`], hafta: ['Son 7 gün aktif', `p.last_seen>${SEEN}-604800000`], pasif: ['30 gündür pasif', `p.last_seen<${SEEN}-2592000000`], yasakli: ['Yasaklı', `EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type='hesap' AND ${ACTIVE})`], cezali: ['Etkin cezası olan', `EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type<>'uyari' AND ${ACTIVE})`], supheli: ['Risk 30 ve üstü', `${RISK}>=30`] },
     cols: [col('company', 'Şirket', 'p.company'), col('logo', 'Logo', 'p.logo'), col('username', 'Kullanıcı adı', 'u.username'), col('level', 'Seviye', 'p.level', 'int'), col('exp', 'Deneyim', 'GREATEST(0,p.bonus_exp+p.admin_exp+p.sales_total/500)', 'int'), col('usd', 'Kasa', bal('usd'), 'usd'), col('net_worth', 'Net servet', 'p.net_worth', 'usd'), col('gold', 'Altın', bal('gold'), 'int'), col('gem', 'Elmas', bal('gem'), 'int'), col('businesses', 'İşletme', '(SELECT count(*) FROM business b WHERE b.player_id=p.id)', 'int'), col('staff', 'Personel', '(SELECT COALESCE(sum(s.count),0) FROM staff_group s JOIN business b ON b.id=s.business_id WHERE b.player_id=p.id)', 'int'), col('city', 'Şehir', cityName), col('play_ms', 'Oyun süresi', 'p.play_ms', 'dur'), col('last_seen', 'Son aktif', 'p.last_seen', 'date'), col('created_at', 'Kayıt', 'p.created_at', 'date'), col('status', 'Durum', `CASE WHEN EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type='hesap' AND ${ACTIVE}) THEN 'Yasaklı' WHEN EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type<>'uyari' AND ${ACTIVE}) THEN 'Kısıtlı' WHEN p.last_seen>${SEEN}-120000 THEN 'Çevrimiçi' ELSE 'Çevrimdışı' END`), col('risk', 'Risk', RISK, 'int')],
   },
   businesses: {
     perm: 'business.view', name: 'İşletmeler', from: 'business b JOIN player p ON p.id=b.player_id', id: 'b.id', search: ['b.name', 'p.company', 'b.id::text'], date: 'b.created_at', sort: 'cum_revenue',
     filters: { insaat: ['Geliştirme sürüyor', 'b.upgrade_end_at IS NOT NULL'], takili: ['Süresi geçmiş geliştirme', `b.upgrade_end_at<${SEEN}`], acilis: ['Açılış bekliyor', `b.opens_at>${SEEN}`], ...Object.fromEntries(G.SECTORS.map((s) => ['s_' + s.id, [s.name, `b.sector='${s.id}'`]])) },
-    cols: [col('name', 'İşletme', 'b.name'), col('company', 'Sahibi', 'p.company'), col('sector', 'Sektör', 'b.sector'), col('district', 'Bölge', 'b.district_id'), col('level', 'Adım', 'b.level', 'int'), col('staff', 'Personel', '(SELECT COALESCE(sum(count),0) FROM staff_group s WHERE s.business_id=b.id)', 'int'), col('satisfaction', 'Memnuniyet', 'round(b.satisfaction::numeric,1)::float', 'int'), col('cum_revenue', 'Toplam ciro', 'b.cum_revenue', 'usd'), col('rev7', '7 günlük ciro', "COALESCE((SELECT sum(revenue) FROM business_day d WHERE d.business_id=b.id AND d.day>(now() AT TIME ZONE 'UTC')::date-7),0)", 'usd'), col('upgrade_end_at', 'Geliştirme bitişi', 'b.upgrade_end_at', 'date'), col('created_at', 'Kuruluş', 'b.created_at', 'date'), col('player_id', 'Oyuncu ID', 'b.player_id')],
+    cols: [col('name', 'İşletme', 'b.name'), col('company', 'Sahibi', 'p.company'), col('sector', 'Sektör', 'b.sector'), col('district', 'Bölge', 'b.district_id'), col('level', 'Adım', 'b.level', 'int'), col('staff', 'Personel', '(SELECT COALESCE(sum(count),0) FROM staff_group s WHERE s.business_id=b.id)', 'int'), col('satisfaction', 'Memnuniyet', 'round(b.satisfaction::numeric,1)::float', 'int'), col('cum_revenue', 'Toplam ciro', 'b.cum_revenue', 'usd'), col('rev7', '7 günlük ciro', `COALESCE((SELECT sum(revenue) FROM business_day d WHERE d.business_id=b.id AND d.day>${TODAY}::date-7),0)`, 'usd'), col('upgrade_end_at', 'Geliştirme bitişi', 'b.upgrade_end_at', 'date'), col('created_at', 'Kuruluş', 'b.created_at', 'date'), col('player_id', 'Oyuncu ID', 'b.player_id')],
   },
   ledger: {
     perm: 'player.view', name: 'Ekonomi hareketleri', from: "ledger_tx t JOIN player p ON p.id=t.player_id JOIN ledger_entry e ON e.tx_id=t.id AND e.account LIKE 'p:%'", id: 't.id', search: ['t.id::text', 't.reason', 'p.company'], date: 't.at', sort: 'at',
@@ -75,7 +77,7 @@ export const LISTS: Record<string, List> = {
     cols: [col('company', 'Şirket', 'p.company'), col('level', 'Seviye', 'p.level', 'int'), col('city', 'Şehir', cityName), col('net_worth', 'Net servet', 'p.net_worth', 'usd'), col('player_id', 'Oyuncu ID', 'p.id')],
   },
   weekly: {
-    perm: 'ranking.view', name: 'Haftalık net kâr sıralaması', from: "player p JOIN LATERAL (SELECT sum(d.profit-d.extra) v, sum(d.revenue) r FROM business_day d JOIN business b ON b.id=d.business_id WHERE b.player_id=p.id AND d.day>=date_trunc('week',now() AT TIME ZONE 'UTC')::date) w ON w.v IS NOT NULL", id: 'p.id', search: ['p.company'], sort: 'net',
+    perm: 'ranking.view', name: 'Haftalık net kâr sıralaması', from: `player p JOIN LATERAL (SELECT sum(d.profit-d.extra) v, sum(d.revenue) r FROM business_day d JOIN business b ON b.id=d.business_id WHERE b.player_id=p.id AND d.day>=date_trunc('week',${TODAY})::date) w ON w.v IS NOT NULL`, id: 'p.id', search: ['p.company'], sort: 'net',
     filters: Object.fromEntries(G.CITIES.filter((c) => c.active).map((c) => ['c_' + c.id, [c.name, `p.city_id='${c.id}'`]])),
     cols: [col('company', 'Şirket', 'p.company'), col('level', 'Seviye', 'p.level', 'int'), col('city', 'Şehir', cityName), col('net', 'Bu hafta net kâr', 'w.v', 'usd'), col('revenue', 'Bu hafta ciro', 'w.r', 'usd'), col('player_id', 'Oyuncu ID', 'p.id')],
   },
@@ -87,7 +89,7 @@ export const LISTS: Record<string, List> = {
 const RANKOK = `NOT EXISTS (SELECT 1 FROM sanction x WHERE x.player_id=p.id AND x.type IN ('siralama','hesap') AND ${ACTIVE})`;
 
 type Q = Record<string, string | undefined>;
-async function runList(pool: pg.Pool, key: string, q: Q, limit: number, offset: number) {
+async function runList(pool: pg.Pool, key: string, q: Q, limit: number, offset: number, t: number) {
   const L = LISTS[key], v: unknown[] = [], w: string[] = [];
   const p = (x: unknown) => '$' + v.push(x);
   if (q.q && L.search.length) { const a = p('%' + q.q.trim().slice(0, 80).replace(/[\\%_]/g, '\\$&') + '%'); w.push('(' + L.search.map((s) => `${s} ILIKE ${a}`).join(' OR ') + ')'); }
@@ -97,8 +99,8 @@ async function runList(pool: pg.Pool, key: string, q: Q, limit: number, offset: 
   if (key === 'worth' || key === 'weekly') w.push(RANKOK);
   const sort = L.cols.find((c) => c.key === q.sort) ?? L.cols.find((c) => c.key === L.sort)!;
   const where = w.length ? ' WHERE ' + w.join(' AND ') : '';
-  const total = Number((await pool.query(`SELECT count(*) n FROM ${L.from}${where}`, v)).rows[0].n);
-  const rows = (await pool.query(`SELECT ${L.id}::text AS id, ${L.cols.map((c) => `${c.sql} AS "${c.key}"`).join(', ')} FROM ${L.from}${where} ORDER BY ${sort.sql} ${q.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, ${L.id} LIMIT ${limit} OFFSET ${offset}`, v)).rows;
+  const total = Number((await pool.query(at(`SELECT count(*) n FROM ${L.from}${where}`, t), v)).rows[0].n);
+  const rows = (await pool.query(at(`SELECT ${L.id}::text AS id, ${L.cols.map((c) => `${c.sql} AS "${c.key}"`).join(', ')} FROM ${L.from}${where} ORDER BY ${sort.sql} ${q.dir === 'asc' ? 'ASC' : 'DESC'} NULLS LAST, ${L.id} LIMIT ${limit} OFFSET ${offset}`, t), v)).rows;
   for (const r of rows) for (const c of L.cols) if (['usd', 'int', 'date', 'dur'].includes(c.type ?? '') && r[c.key] !== null) r[c.key] = Number(r[c.key]);
   return { name: L.name, total, rows, cols: L.cols.map(({ key, label, type }) => ({ key, label, type })), filters: Object.entries(L.filters ?? {}).map(([k, x]) => ({ key: k, label: x[0] })), hasDate: !!L.date, sort: sort.key, dir: q.dir === 'asc' ? 'asc' : 'desc' };
 }
@@ -188,12 +190,12 @@ export async function adminRoutes(app: FastifyInstance, o: AdminOpts) {
   app.get<{ Params: { key: string }; Querystring: Q }>('/list/:key', async (r) => {
     await canList(r, r.params.key);
     const size = Math.min(100, Math.max(5, Number(r.query.size) || 25)), page = Math.min(10_000, Math.max(1, Math.floor(Number(r.query.page)) || 1));
-    return { ...(await runList(pool, r.params.key, r.query, Math.floor(size), (page - 1) * Math.floor(size))), page, size };
+    return { ...(await runList(pool, r.params.key, r.query, Math.floor(size), (page - 1) * Math.floor(size), now())), page, size };
   });
   app.get<{ Params: { key: string }; Querystring: Q }>('/export/:key', { config: { rateLimit: { max: 20, timeWindow: 60_000 } } }, async (r, rep) => {
     const a = await canList(r, r.params.key);
     if (!a.perms.includes('report.export')) throw new GameError('FORBIDDEN', 403, { perm: PERMS['report.export'] });
-    const x = await runList(pool, r.params.key, r.query, 50_000, 0), fmt = r.query.format === 'xlsx' ? 'xlsx' : 'csv';
+    const x = await runList(pool, r.params.key, r.query, 50_000, 0, now()), fmt = r.query.format === 'xlsx' ? 'xlsx' : 'csv';
     await audit(pool, randomUUID(), a, 'report.export', '', { target: { type: 'rapor', name: x.name }, after: { bicim: fmt, satir: x.rows.length } }, true, null);
     rep.header('content-disposition', `attachment; filename="${r.params.key}-${dayOf(now())}.${fmt}"`).type(fmt === 'xlsx' ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' : 'text/csv; charset=utf-8');
     const cols: Col[] = [{ key: 'id', label: 'ID' }, ...x.cols];
@@ -243,8 +245,8 @@ export async function adminRoutes(app: FastifyInstance, o: AdminOpts) {
       G.settle(g, at, randomUUID, false);
       state = G.view(g, at); exp = G.expOf(g.player); counters = g.player;
     } finally { await c.query('ROLLBACK').catch(() => {}); c.release(); G.useConfigAt(now()); }
-    const q = async (sql: string) => (await pool.query(sql, [id])).rows;
-    const [u] = await q('SELECT u.username, u.created_at, (SELECT count(*) FROM session s WHERE s.user_id=u.id AND s.expires_at>(extract(epoch from now())*1000)::bigint) sessions FROM app_user u WHERE u.id=$1');
+    const q = async (sql: string) => (await pool.query(sql.replaceAll('__NOW__', String(now())), [id])).rows;
+    const [u] = await q('SELECT u.username, u.created_at, (SELECT count(*) FROM session s WHERE s.user_id=u.id AND s.expires_at>__NOW__::bigint) sessions FROM app_user u WHERE u.id=$1');
     return {
       user: { username: u.username, sessions: Number(u.sessions) }, state, exp, counters: { served: counters.served, shelved: counters.shelved, ordered: counters.ordered, hired: counters.hired, upgraded: counters.upgraded, playMs: counters.playMs, lastSeen: counters.lastSeen, adminExp: counters.adminExp },
       quests: G.QUESTS.map((x) => ({ id: x.id, title: x.title, claimed: counters.claimed.includes(x.id) })),

@@ -1,12 +1,13 @@
-# Patronlar Savaşı 0.1.2
+# Patronlar Savaşı 0.2.0
 
-Şartnamenin 1–4. aşamalarının oynanabilir çekirdeği. Kapsam, sapmalar ve eksikler: [docs/DURUM.md](docs/DURUM.md).
+Sürüm notları: [docs/SURUMLER.md](docs/SURUMLER.md). Şartnamenin 1–4. aşamalarının oynanabilir çekirdeği. Kapsam, sapmalar ve eksikler: [docs/DURUM.md](docs/DURUM.md).
 
 | Klasör | İçerik |
 |---|---|
 | `game/` | Oyun kuralları, ekonomi ayarları (`config.ts`), simülasyon, defter |
 | `server/` | Fastify API, PostgreSQL geçişleri, kabul testleri |
 | `client/` | React arayüzü ve Capacitor Android projesi |
+| `admin/` | Web yönetim paneli ([docs/ADMIN.md](docs/ADMIN.md)) |
 | `deploy/` | Docker Compose, Caddy (HTTPS), yedekleme |
 | `tools/` | Denge simülasyonu, görsel hazırlama |
 
@@ -46,8 +47,10 @@ Sunucusuz deneme sürümü tarayıcıda oynanır; ilerleme o tarayıcıda saklan
 ## VPS
 Docker kurulu sunucuda alan adını VPS'e yönlendir, 80 ve 443 portlarını aç:
 ```
-cd deploy && cp .env.example .env    # DOMAIN ve DB_PASSWORD doldur
+cd deploy && cp .env.example .env    # DOMAIN, DB_PASSWORD, ADMIN_SECRET doldur
 docker compose up -d --build
 curl https://ALAN_ADIN/ready
+docker compose exec app node dist/admin-cli.js olustur KULLANICI   # ilk yönetici
 ```
+Panel: `https://ALAN_ADIN/admin/`. Güncelleme: önce `./backup.sh`, sonra `git pull && docker compose up -d --build`.
 Günlük yedek için cron: `0 3 * * * /yol/deploy/backup.sh`. Yedekleri sunucu dışına da kopyala.

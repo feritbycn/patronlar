@@ -1,7 +1,14 @@
-import { GameError, MemoryStore, dayOf, needsSettle, newAggregate, runAction, settle, validName, view, type DayStat, type GameState, type LedgerTx } from '@ps/game';
+import { DEFAULT_TUNING, GameError, MemoryStore, applyTuning, dayOf, needsSettle, newAggregate, runAction, settle, validName, view, type DayStat, type GameState, type LedgerTx, type Tuning } from '@ps/game';
+
+declare const __APP_VERSION__: string;
+export const APP_VERSION = __APP_VERSION__;
+export interface Inbox { items: { id: string; title: string; body: string; category: string; at: number; read: boolean }[]; sanctions: { id: string; type: string; reason: string; at: number; endsAt: number | null; revoked: boolean }[] }
+export interface Reward { usd: number; gold: number; gem: number; exp: number }
 
 export interface Api {
   demo: boolean;
+  /** Panelden bildirilen güncel sürüm; yoksa boş. */
+  latest: string;
   hasSession(): boolean;
   register(u: string, p: string): Promise<void>;
   login(u: string, p: string): Promise<void>;
@@ -11,6 +18,10 @@ export interface Api {
   action(name: string, body: object): Promise<{ result: unknown; state: GameState }>;
   report(businessId: string | null, days: number): Promise<DayStat[]>;
   ledger(): Promise<LedgerTx[]>;
+  inbox(): Promise<Inbox>;
+  readInbox(): Promise<void>;
+  promo(code: string): Promise<{ reward: Reward; state: GameState }>;
+  appeal(id: string, text: string): Promise<void>;
 }
 export const uuid = () => crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const local = {
@@ -23,6 +34,8 @@ class HttpApi implements Api {
   demo = false;
   private base = import.meta.env.VITE_API_URL ?? '';
   private token = local.get('ps.token');
+  private config = -1;
+  latest = '';
   hasSession() { return !!this.token; }
 
   private async req<T>(method: string, path: string, body?: object, key?: string, tries = 2): Promise<T> {
@@ -30,7 +43,7 @@ class HttpApi implements Api {
     try {
       r = await fetch(this.base + path, {
         method, signal: AbortSignal.timeout(12_000), body: body && JSON.stringify(body),
-        headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(this.token ? { authorization: 'Bearer ' + this.token } : {}), ...(key ? { 'idempotency-key': key } : {}) },
+        headers: { 'x-app-version': APP_VERSION, ...(body ? { 'content-type': 'application/json' } : {}), ...(this.token ? { authorization: 'Bearer ' + this.token } : {}), ...(key ? { 'idempotency-key': key } : {}) },
       });
     } catch {
       // Aynı anahtarla tekrar: sunucu işlemi yaptıysa sonucu aynen döner, ikinci kez yapmaz.
@@ -48,9 +61,21 @@ class HttpApi implements Api {
   async register(username: string, password: string) { this.setToken((await this.req<{ token: string }>('POST', '/api/auth/register', { username, password })).token); }
   async login(username: string, password: string) { this.setToken((await this.req<{ token: string }>('POST', '/api/auth/login', { username, password })).token); }
   async logout() { await this.req('POST', '/api/auth/logout').catch(() => {}); this.setToken(null); }
-  async createCompany(b: object) { return (await this.req<{ state: GameState }>('POST', '/api/company', b)).state; }
-  async state() { return (await this.req<{ state: GameState }>('GET', '/api/state')).state; }
-  action(name: string, body: object) { return this.req<{ result: unknown; state: GameState }>('POST', '/api/actions/' + name, body, uuid()); }
+  /** Sunucudaki ekonomi sürümü değiştiyse ekrandaki fiyatları da yenile. */
+  private async fresh<T extends { state: GameState }>(r: T): Promise<T> {
+    if (r.state.config !== this.config) {
+      const m = await this.req<{ version: number; data: Tuning | null; latestVersion: string }>('GET', '/api/meta');
+      applyTuning(m.data ?? DEFAULT_TUNING, m.version); this.config = m.version; this.latest = m.latestVersion;
+    }
+    return r;
+  }
+  async createCompany(b: object) { return (await this.fresh(await this.req<{ state: GameState }>('POST', '/api/company', b))).state; }
+  async state() { return (await this.fresh(await this.req<{ state: GameState }>('GET', '/api/state'))).state; }
+  async action(name: string, body: object) { return this.fresh(await this.req<{ result: unknown; state: GameState }>('POST', '/api/actions/' + name, body, uuid())); }
+  inbox() { return this.req<Inbox>('GET', '/api/inbox'); }
+  async readInbox() { await this.req('POST', '/api/inbox/read', {}); }
+  async promo(code: string) { return this.fresh(await this.req<{ reward: Reward; state: GameState }>('POST', '/api/promo', { code })); }
+  async appeal(id: string, text: string) { await this.req('POST', '/api/appeal', { id, text }); }
   async report(id: string | null, days: number) { return (await this.req<{ days: DayStat[] }>('GET', `/api/report?days=${days}${id ? '&businessId=' + id : ''}`)).days; }
   async ledger() { return (await this.req<{ items: LedgerTx[] }>('GET', '/api/ledger')).items; }
 }
@@ -58,6 +83,7 @@ class HttpApi implements Api {
 /** Sunucusuz deneme sürümü: aynı oyun motoru tarayıcıda çalışır. Üretim derlemesinde kullanılmaz. */
 class DemoApi implements Api {
   demo = true;
+  latest = '';
   private store = new MemoryStore();
   private ok = false;
   constructor() {
@@ -83,5 +109,9 @@ class DemoApi implements Api {
   action(name: string, body: object) { return this.store.withPlayer('demo', (g) => runAction(g, name, body as Record<string, unknown>, Date.now(), uuid)); }
   report(id: string | null, days: number) { return this.store.days('demo', id, dayOf(Date.now() - (days - 1) * 86_400_000)); }
   ledger() { return this.store.ledger('demo', 50); }
+  async inbox(): Promise<Inbox> { return { items: [], sanctions: [] }; }
+  async readInbox() {}
+  async promo(): Promise<never> { throw new GameError('PROMO_INVALID', 404); }
+  async appeal() {}
 }
 export const api: Api = import.meta.env.MODE === 'demo' ? new DemoApi() : new HttpApi();

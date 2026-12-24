@@ -10,7 +10,7 @@ export interface Ctx {
   now: () => number;
   act: (name: string, body?: object, ok?: string) => Promise<boolean>;
   route: Route; go: (r: Route) => void; back: () => void;
-  sheet: (n: ReactNode | null) => void; toast: (m: string, bad?: boolean) => void; signOut: () => void;
+  sheet: (n: ReactNode | null) => void; toast: (m: string, bad?: boolean) => void; signOut: () => void; accept: (s: GameState) => void;
 }
 export const GameCtx = createContext<Ctx>(null as unknown as Ctx);
 export const useGame = () => useContext(GameCtx);

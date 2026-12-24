@@ -4,6 +4,7 @@ COPY package.json package-lock.json ./
 COPY game/package.json game/
 COPY server/package.json server/
 COPY client/package.json client/
+COPY admin/package.json admin/
 RUN npm ci
 COPY . .
 RUN npm run build
@@ -15,10 +16,13 @@ COPY package.json package-lock.json ./
 COPY game/package.json game/
 COPY server/package.json server/
 COPY client/package.json client/
-RUN npm ci --omit=dev -w server && npm cache clean --force
+COPY admin/package.json admin/
+# pg_dump: paneldeki yedekleme düğmesi için
+RUN apk add --no-cache postgresql16-client && npm ci --omit=dev -w server && npm cache clean --force && mkdir /backups && chown node:node /backups
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/server/migrations server/migrations
 COPY --from=build /app/client/dist client/dist
+COPY --from=build /app/admin/dist admin/dist
 USER node
 WORKDIR /app/server
 HEALTHCHECK --interval=30s --timeout=4s CMD wget -qO- http://127.0.0.1:3000/ready || exit 1

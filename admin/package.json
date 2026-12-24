@@ -1,0 +1,1 @@
+{"name":"@ps/admin","version":"0.1.0","private":true,"type":"module","scripts":{"dev":"vite --port 5174","build":"vite build"},"dependencies":{"@fontsource-variable/archivo":"^5.3.1","lucide-react":"^1.96.0","qrcode-generator":"^2.0.4","react":"^19.3.1","react-dom":"^19.3.1"}}

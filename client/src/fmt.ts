@@ -36,10 +36,13 @@ const ERR: Record<string, string> = {
   UPGRADE_RUNNING: 'Devam eden bir geliştirme var.', NOT_OPEN_YET: 'İşletme henüz açılmadı.', IN_ARREARS: 'Önce birikmiş kira ve maaş açığını kapat.',
   USERNAME_TAKEN: 'Bu kullanıcı adı alınmış.', COMPANY_TAKEN: 'Bu şirket adı alınmış.', BAD_LOGIN: 'Kullanıcı adı veya parola yanlış.', INVALID_NAME: 'Ad uygun değil. 2–24 karakter kullan; emoji ve < > kullanma.',
   RATE_LIMITED: 'Çok hızlı denedin. Biraz bekle.', NETWORK: 'Sunucuya ulaşılamıyor. Bağlantını kontrol et.', UNAUTHORIZED: 'Oturumun kapandı. Yeniden giriş yap.',
-  CITY_CLOSED: 'Bu şehir henüz açılmadı.', ALREADY_CLAIMED: 'Bu ödülü zaten aldın.', QUEST_INCOMPLETE: 'Görev henüz tamamlanmadı.',
+  CITY_CLOSED: 'Bu şehir henüz açılmadı.', PROMO_INVALID: 'Bu kod geçerli değil.', PROMO_EXPIRED: 'Bu kodun süresi veya kullanım hakkı bitmiş.', PROMO_USED: 'Bu kodu zaten kullandın.', PROMO_LEVEL: 'Bu kod senin seviyen için değil.', REGISTRATION_CLOSED: 'Yeni kayıt şu an kapalı.', APPEAL_EXISTS: 'Bu ceza için itirazın zaten alınmış.',
+  ALREADY_CLAIMED: 'Bu ödülü zaten aldın.', QUEST_INCOMPLETE: 'Görev henüz tamamlanmadı.',
 };
-export const errText = (e: { code?: string; data?: { level?: number; feature?: string; missing?: number } }) =>
+export const errText = (e: { code?: string; data?: { level?: number; feature?: string; missing?: number; reason?: string; endsAt?: number | null } }) =>
   e.code === 'LEVEL_LOCKED' ? `${e.data?.feature}, seviye ${at(e.data?.level ?? 1)} açılır.`
+  : e.code === 'RESTRICTED' ? `Bu işlem hesabında kısıtlı${e.data?.endsAt ? ` (${date(e.data.endsAt)} tarihine kadar)` : ''}. Neden: ${e.data?.reason}`
+  : e.code === 'SWITCHED_OFF' ? `${e.data?.feature} geçici olarak kapalı.`
   : e.code === 'INSUFFICIENT_FUNDS' && e.data?.missing ? `Kasada ${money(e.data.missing)} eksik.`
   : ERR[e.code ?? ''] ?? 'İşlem tamamlanamadı. Tekrar dene.';
 

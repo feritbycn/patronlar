@@ -4,5 +4,5 @@
     "allowImportingTsExtensions": true, "skipLibCheck": true, "jsx": "react-jsx", "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node", "vite/client"], "noUnusedLocals": true
   },
-  "include": ["game", "server/src", "server/test", "client/src", "tools"]
+  "include": ["game", "server/src", "server/test", "client/src", "admin/src", "tools"]
 }

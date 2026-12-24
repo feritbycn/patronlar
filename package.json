@@ -1,6 +1,6 @@
 {
   "name": "patronlar-savasi",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -9,15 +9,17 @@
   "workspaces": [
     "game",
     "server",
-    "client"
+    "client",
+    "admin"
   ],
   "scripts": {
     "dev:server": "npm run dev -w server",
     "dev:client": "npm run dev -w client",
-    "build": "npm run build -w server && npm run build -w client",
+    "build": "npm run build -w server && npm run build -w client && npm run build -w admin",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm test -w server",
-    "simulate": "tsx tools/simulate.ts"
+    "simulate": "tsx tools/simulate.ts",
+    "dev:admin": "npm run dev -w admin"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

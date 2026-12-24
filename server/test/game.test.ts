@@ -174,6 +174,7 @@ test('Kapalı kalan işletme sınırsız borç biriktirmez', async () => {
   await setLevel(p, 2);
   await act(p, 'hire', { businessId: p.biz, role: 'kasa', stars: 1, count: 1 });
   clock += 120 * G.DAY;
+  await pool.query('UPDATE session SET expires_at=$1', [clock + G.DAY]); // 30 günde oturum düşer; burada yalnız ekonomi sınanıyor
   const s = (await act(p, 'sync')).body.state;
   assert.ok(s.balances.usd > 2000_00, 'dört ay sonra kasa korunur');
   assert.equal(s.businesses[0].gap, 0);

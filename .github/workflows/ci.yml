@@ -21,6 +21,17 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Docker kurulumunu dene
+        working-directory: deploy
+        env: { DOMAIN: localhost, DB_PASSWORD: ciparola123, ADMIN_SECRET: ci-only-ci-only-ci-only-ci-only-ci-only }
+        run: |
+          docker compose up -d --build db app
+          for i in $(seq 1 40); do docker compose exec -T app wget -qO- http://127.0.0.1:3000/ready && break; sleep 2; done
+          docker compose exec -T app node dist/admin-cli.js olustur ci_admin | grep -q Kullanıcı
+          docker compose exec -T app wget -qO- http://127.0.0.1:3000/admin/ | grep -q Yönetim
+          docker compose exec -T app sh -c 'pg_dump --version && touch /backups/x && rm /backups/x'
+          sh ./backup.sh && ls -l backups
+          docker compose down -v
   android:
     needs: test
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

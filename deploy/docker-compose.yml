@@ -15,7 +15,11 @@ services:
     environment:
       DATABASE_URL: "postgres://patronlar:${DB_PASSWORD}@db:5432/patronlar"
       TRUST_PROXY: "1"
+      ADMIN_SECRET: "${ADMIN_SECRET:?ADMIN_SECRET gerekli}"
+      APP_ENV: "${APP_ENV:-live}"
+      BACKUP_DIR: /backups
       APP_ORIGINS: "https://localhost" # Capacitor Android uygulamasının kaynağı
+    volumes: [ "backups:/backups" ]
     logging: *log
   proxy:
     image: caddy:2-alpine
@@ -25,4 +29,4 @@ services:
     environment: { DOMAIN: "${DOMAIN:?DOMAIN gerekli}" }
     volumes: [ "./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data" ]
     logging: *log
-volumes: { db: {}, caddy: {} }
+volumes: { db: {}, caddy: {}, backups: {} }

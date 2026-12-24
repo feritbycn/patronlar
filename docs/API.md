@@ -23,3 +23,7 @@ Tutarlar sent, zamanlar UTC milisaniye. Hata biçimi: `{ "error": "KOD", "data":
 | `hire`, `fire`, `train` | `businessId, role, stars, count` |
 | `claimQuest` | `questId` |
 | `sync` | yok |
+
+Ek oyuncu uçları: `GET /api/meta` (herkese açık), `GET /api/inbox`, `POST /api/inbox/read`, `POST /api/promo {code}`, `POST /api/appeal {id, text}`. `x-app-version` başlığı sürüm denetimi içindir. Ek hata kodları: `MAINTENANCE` 503, `UPDATE_REQUIRED` 426, `BANNED` ve `RESTRICTED` 403, `SWITCHED_OFF` 503.
+
+Yönetim API'si `/admin/api` altında ayrı çerezli oturumla çalışır; ayrıntı [ADMIN.md](ADMIN.md).

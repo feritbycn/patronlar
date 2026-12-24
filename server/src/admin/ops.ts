@@ -369,7 +369,8 @@ export const OPS: Record<string, Op> = {
 
 export function diff(a: unknown, b: unknown, path = ''): { path: string; from: unknown; to: unknown }[] {
   if (JSON.stringify(a) === JSON.stringify(b)) return [];
-  if (a && b && typeof a === 'object' && typeof b === 'object') {
+  const leaf = (x: unknown) => Array.isArray(x) && x.every((y) => typeof y === 'string');
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !(leaf(a) && leaf(b))) {
     const ids = Array.isArray(a) && Array.isArray(b) && [...a, ...b].every((x) => x && typeof x === 'object' && 'id' in x);
     if (ids) {
       const A = a as { id: string }[], B = b as { id: string }[];

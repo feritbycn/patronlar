@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/archivo/wdth.css';
 import './styles.css';
 import { FEATURES, titleOf, type GameError, type GameState } from '@ps/game';
-import { api, local } from './api.ts';
+import { APP_VERSION, api, local } from './api.ts';
+import { Blocked, Bell, type Block } from './Notice.tsx';
 import { GameCtx, useGame, type Ctx, type Route, type Tab } from './ctx.tsx';
 import { dur, errText, money, num, short } from './fmt.ts';
 import { Btn, Img, Logo, Row, Sheet } from './ui.tsx';
@@ -12,9 +13,10 @@ import { Businesses, Home, LockedPage } from './Home.tsx';
 import { BusinessPage } from './Business.tsx';
 import { Ledger, Profile } from './Profile.tsx';
 
-type Phase = 'load' | 'login' | 'company' | 'play' | 'offline';
+type Phase = 'load' | 'login' | 'company' | 'play' | 'offline' | 'block';
 const TABS: [Tab, string, string][] = [['home', 'Ana sayfa', 'i01'], ['biz', 'İşletmeler', 'i02'], ['trade', 'Pazar', 'i06'], ['clan', 'Klan', 'i11'], ['profile', 'Profil', 'i13']];
 
+const newer = (a: string, b: string) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 function App() {
   const [phase, setPhase] = useState<Phase>('load');
   const [s, setS] = useState<GameState | null>(null);
@@ -22,7 +24,7 @@ function App() {
   const [stack, setStack] = useState<Route[]>([{ tab: 'home' }]);
   const [sheet, setSheet] = useState<ReactNode | null>(null);
   const [toastMsg, setToast] = useState<{ m: string; bad?: boolean; k: number } | null>(null);
-  const [net, setNet] = useState(true);
+  const [net, setNet] = useState(true), [block, setBlock] = useState<Block | null>(null);
   const skew = useRef(0), level = useRef(0), seq = useRef(0);
   const now = useCallback(() => Date.now() + skew.current, []);
   const toast = useCallback((m: string, bad?: boolean) => setToast({ m, bad, k: Date.now() }), []);
@@ -40,6 +42,7 @@ function App() {
   }, []);
   const fail = useCallback((e: GameError, quiet?: boolean) => {
     if (e.code === 'UNAUTHORIZED') { level.current = 0; setS(null); setPhase('login'); }
+    else if (['MAINTENANCE', 'BANNED', 'UPDATE_REQUIRED'].includes(e.code)) { setSheet(null); setBlock({ code: e.code, data: (e.data ?? {}) as Block['data'] }); setPhase('block'); }
     else if (e.code === 'NO_COMPANY') setPhase('company');
     else if (e.code === 'NETWORK' && quiet) { setNet(false); setPhase((p) => (p === 'load' ? 'offline' : p)); }
     else toast(errText(e), true);
@@ -50,6 +53,7 @@ function App() {
   }, [accept, fail]);
 
   useEffect(() => { if (api.hasSession()) refresh(); else setPhase('login'); }, [refresh]);
+  useEffect(() => { if (phase === 'play' && newer(api.latest, APP_VERSION)) toast(`Yeni sürüm var: ${api.latest}. Güncellemen önerilir.`); }, [phase, toast]);
   // Uygulama öndeyken 10 saniyede bir, iş bitince hemen eşitle.
   useEffect(() => {
     if (phase !== 'play') return;
@@ -80,11 +84,12 @@ function App() {
   const signOut = () => setSheet(<><h2>{api.demo ? 'Deneme sıfırlansın mı?' : 'Çıkış yapılsın mı?'}</h2><p>{api.demo ? 'Bu cihazdaki tüm ilerleme silinir.' : 'İlerlemen sunucuda kalır.'}</p><div className="acts"><Btn kind="plain" onClick={() => setSheet(null)}>Vazgeç</Btn><Btn kind="bad" onClick={async () => { await api.logout(); level.current = 0; seq.current++; setSheet(null); setS(null); setStack([{ tab: 'home' }]); setPhase('login'); }}>{api.demo ? 'Sıfırla' : 'Çıkış yap'}</Btn></div></>);
 
   if (phase === 'load') return <main className="start slim"><p>Yükleniyor…</p></main>;
+  if (phase === 'block' && block) return <Blocked b={block} retry={refresh} out={async () => { await api.logout(); level.current = 0; setS(null); setPhase('login'); }} />;
   if (phase === 'offline') return <main className="start slim"><h1>Bağlantı yok</h1><p>Sunucuya ulaşılamıyor. İşletmelerin sunucuda çalışmaya devam ediyor.</p><Btn onClick={refresh}>Yeniden dene</Btn></main>;
   if (phase === 'login') return api.demo ? <Company done={(n) => { accept(n); setPhase('play'); }} /> : <Login done={refresh} />;
   if (phase === 'company' || !s) return <Company done={(n) => { accept(n); setPhase('play'); }} />;
 
-  const ctx: Ctx = { s, busy, now, act, route, go, back, sheet: setSheet, toast, signOut };
+  const ctx: Ctx = { s, busy, now, act, route, go, back, sheet: setSheet, toast, signOut, accept };
   const b = route.biz ? s.businesses.find((x) => x.id === route.biz) : undefined;
   const first = !s.businesses.length;
   const page = first ? <NewBusiness first /> : route.page === 'new' ? <NewBusiness /> : route.page === 'ledger' ? <Ledger /> : b ? <BusinessPage b={b} tab={route.bizTab ?? 'is'} />
@@ -100,7 +105,7 @@ function App() {
 function TopBar() {
   const g = useGame(), { player: p, balances: b } = g.s;
   const coin = (id: string, name: string, v: string, info: ReactNode) => <button type="button" onClick={() => g.sheet(<><h2>{name}</h2>{info}</>)} aria-label={`${name}: ${v}`}><Img id={id} size={26} /><b>{v}</b></button>;
-  return <header className="top"><button type="button" className="me" onClick={() => g.go({ tab: 'profile' })}><Logo n={p.logo} size={48} /><span><b>{p.company}</b><small>Seviye {p.level}, {titleOf(p.level)[1]}</small><i className="lvl"><i style={{ transform: `scaleX(${p.expInto / p.expNeed})` }} /></i></span></button>
+  return <header className="top"><div className="mer"><button type="button" className="me" onClick={() => g.go({ tab: 'profile' })}><Logo n={p.logo} size={48} /><span><b>{p.company}</b><small>Seviye {p.level}, {titleOf(p.level)[1]}</small><i className="lvl"><i style={{ transform: `scaleX(${p.expInto / p.expNeed})` }} /></i></span></button>{!api.demo && <Bell />}</div>
     <div className="coins">{coin('r01', 'Kasa', short(b.usd), <><Row k="Tam tutar" v={money(b.usd)} /><p>Kasandaki para serbesttir. İşletme rezervleri ayrı tutulur ve burada görünmez.</p><Btn kind="plain" onClick={() => { g.sheet(null); g.go({ tab: 'profile', page: 'ledger' }); }}>Para hareketleri</Btn></>)}
       {coin('r02', 'Altın', num(b.gold), <p>Hızlandırıcılar için kişisel para. Günlük ödüller ve market sonraki sürümde eklenecek.</p>)}{coin('r03', 'Elmas', num(b.gem), <p>Kozmetik içerik parası. Sonraki sürümde kullanılacak.</p>)}</div></header>;
 }
