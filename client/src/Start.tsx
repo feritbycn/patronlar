@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Lock } from 'lucide-react';
-import { CITIES, DEPOSIT, GameError, SECTORS, START_CASH, branchCost, branchMs, rentPerHour, sectorOf, revenueCap, type GameState } from '@ps/game';
+import { CITIES, DEPOSIT, GameError, LOGOS, SECTORS, START_CASH, branchCost, branchMs, rentPerHour, sectorOf, revenueCap, type GameState } from '@ps/game';
 import { api } from './api.ts';
 import { useGame } from './ctx.tsx';
 import { dur, errText, money, short } from './fmt.ts';
@@ -39,7 +39,7 @@ export function Company({ done }: { done: (s: GameState) => void }) {
     <form onSubmit={go}>
       <label htmlFor="n">Adın</label><input id="n" value={name} onChange={(e) => setName(e.target.value)} maxLength={20} required minLength={2} />
       <label htmlFor="c">Şirket adı</label><input id="c" value={company} onChange={(e) => setCompany(e.target.value)} maxLength={24} required minLength={2} />
-      <fieldset><legend>Logo</legend><div className="logos">{Array.from({ length: 8 }, (_, i) => <button type="button" key={i} aria-pressed={logo === i} onClick={() => setLogo(i)} aria-label={`Logo ${i + 1}`}><Logo n={i} size={46} /></button>)}</div></fieldset>
+      <fieldset><legend>Logo</legend><div className="logos">{LOGOS.map((name, i) => <button type="button" key={i} aria-pressed={logo === i} onClick={() => setLogo(i)} aria-label={name} title={name}><Logo n={i} size={64} /></button>)}</div></fieldset>
       <label htmlFor="ci">Başlangıç şehri</label>
       <select id="ci" value={cityId} onChange={(e) => setCity(e.target.value)}>
         <optgroup label="Açık şehirler">{CITIES.filter((c) => c.active).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>

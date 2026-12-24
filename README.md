@@ -1,4 +1,4 @@
-# Patronlar Savaşı 0.1.1
+# Patronlar Savaşı 0.1.2
 
 Şartnamenin 1–4. aşamalarının oynanabilir çekirdeği. Kapsam, sapmalar ve eksikler: [docs/DURUM.md](docs/DURUM.md).
 

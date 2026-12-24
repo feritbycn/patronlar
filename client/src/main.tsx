@@ -100,7 +100,7 @@ function App() {
 function TopBar() {
   const g = useGame(), { player: p, balances: b } = g.s;
   const coin = (id: string, name: string, v: string, info: ReactNode) => <button type="button" onClick={() => g.sheet(<><h2>{name}</h2>{info}</>)} aria-label={`${name}: ${v}`}><Img id={id} size={26} /><b>{v}</b></button>;
-  return <header className="top"><button type="button" className="me" onClick={() => g.go({ tab: 'profile' })}><Logo n={p.logo} size={42} /><span><b>{p.company}</b><small>Seviye {p.level}, {titleOf(p.level)[1]}</small><i className="lvl"><i style={{ transform: `scaleX(${p.expInto / p.expNeed})` }} /></i></span></button>
+  return <header className="top"><button type="button" className="me" onClick={() => g.go({ tab: 'profile' })}><Logo n={p.logo} size={48} /><span><b>{p.company}</b><small>Seviye {p.level}, {titleOf(p.level)[1]}</small><i className="lvl"><i style={{ transform: `scaleX(${p.expInto / p.expNeed})` }} /></i></span></button>
     <div className="coins">{coin('r01', 'Kasa', short(b.usd), <><Row k="Tam tutar" v={money(b.usd)} /><p>Kasandaki para serbesttir. İşletme rezervleri ayrı tutulur ve burada görünmez.</p><Btn kind="plain" onClick={() => { g.sheet(null); g.go({ tab: 'profile', page: 'ledger' }); }}>Para hareketleri</Btn></>)}
       {coin('r02', 'Altın', num(b.gold), <p>Hızlandırıcılar için kişisel para. Günlük ödüller ve market sonraki sürümde eklenecek.</p>)}{coin('r03', 'Elmas', num(b.gem), <p>Kozmetik içerik parası. Sonraki sürümde kullanılacak.</p>)}</div></header>;
 }

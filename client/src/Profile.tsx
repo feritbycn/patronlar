@@ -8,7 +8,7 @@ import { Bar, Btn, Img, Logo, Page, Row, useAsync } from './ui.tsx';
 export function Profile() {
   const g = useGame(), p = g.s.player;
   return <Page title="Profil">
-    <div className="card prof"><Logo n={p.logo} size={72} /><div><h2>{p.company}</h2><p>{p.name}, {p.title}</p></div><Img id={`r${p.badge}`} size={84} alt={p.title} /></div>
+    <div className="card prof"><Logo n={p.logo} size={84} /><div><h2>{p.company}</h2><p>{p.name}, {p.title}</p></div><Img id={`r${p.badge}`} size={84} alt={p.title} /></div>
     <div className="card"><Row k={`Seviye ${p.level}`} v={`${num(p.expInto)} / ${num(p.expNeed)}`} /><Bar label="Seviye ilerlemesi" v={p.expInto / p.expNeed} /></div>
     <div className="duo"><div className="card"><small>Net servet</small><strong>{short(p.netWorth)}</strong></div><div className="card"><small>Toplam ciro</small><strong>{short(p.salesTotal)}</strong></div></div>
     <div className="card"><Row k="İşletme" v={num(g.s.businesses.length)} /><Row k="Çalışan" v={num(g.s.businesses.reduce((a, b) => a + b.heads, 0))} /><Row k="Kuruluş" v={date(p.createdAt)} /><Row k="Net servetin tam tutarı" v={money(p.netWorth)} sub="Nakit, depozito, stok ve yatırımın yarısı. Kiralık bina sayılmaz." /></div>

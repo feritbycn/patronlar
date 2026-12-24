@@ -4,7 +4,7 @@ import helmet from '@fastify/helmet';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import type pg from 'pg';
-import { CITIES, CONFIG_VERSION, GameError, dayOf, needsSettle, newAggregate, requireFeature, runAction, settle, validName, view } from '@ps/game';
+import { CITIES, CONFIG_VERSION, GameError, LOGOS, dayOf, needsSettle, newAggregate, requireFeature, runAction, settle, validName, view } from '@ps/game';
 import { Auth } from './auth.ts';
 import { PgStore } from './pg-store.ts';
 
@@ -45,7 +45,7 @@ export async function buildApp(o: AppOpts) {
   app.post('/api/auth/logout-all', async (r) => { await auth.logoutAll(await me(r)); return { ok: true }; });
 
   app.post<{ Body: { name: string; company: string; logo: number; cityId: string } }>('/api/company', {
-    schema: { body: { type: 'object', required: ['name', 'company', 'logo', 'cityId'], additionalProperties: false, properties: { name: { type: 'string' }, company: { type: 'string' }, logo: { type: 'integer', minimum: 0, maximum: 7 }, cityId: { type: 'string' } } } },
+    schema: { body: { type: 'object', required: ['name', 'company', 'logo', 'cityId'], additionalProperties: false, properties: { name: { type: 'string' }, company: { type: 'string' }, logo: { type: 'integer', minimum: 0, maximum: LOGOS.length - 1 }, cityId: { type: 'string' } } } },
   }, async (r) => {
     const id = await me(r), b = r.body;
     const name = validName(b.name, 2, 20), company = validName(b.company, 2, 24);

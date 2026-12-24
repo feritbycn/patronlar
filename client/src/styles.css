@@ -70,7 +70,7 @@ hr{border:0;border-top:1px solid var(--line);margin:4px 0}
 form{display:grid;gap:10px;margin-top:6px}label,legend{font-weight:600}fieldset{border:0;padding:0;margin:0}
 input:not([type=checkbox]),select{width:100%;min-height:50px;border-radius:12px;border:1.5px solid #48657f;background:#0f2032;padding:0 14px;font-size:17px}
 .err{color:var(--bad)}
-.logos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.logos button{display:grid;place-items:center;min-height:64px;border-radius:12px;background:var(--card)}
+.logos{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}.logos button{display:grid;place-items:center;min-height:80px;padding:6px;border-radius:12px;background:var(--card)}
 .splash{position:relative;height:min(38vh,300px);margin:0 -20px;background:radial-gradient(70% 60% at 50% 55%,#2c587a,transparent)}.splash img{position:absolute;height:auto}.sp1{width:62%;right:2%;top:0}.sp2{width:52%;left:2%;top:26%}.sp3{width:36%;left:36%;bottom:0}
 .pick{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pick button{display:grid;justify-items:center;gap:2px;padding:10px;border-radius:var(--r);background:var(--card);text-align:center}.pick span,.opts span{color:var(--soft);font-size:14.5px}
 .opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.opts button{display:grid;gap:2px;align-content:start;padding:10px;min-height:60px;border-radius:12px;background:var(--card)}.opts b{overflow-wrap:anywhere}

@@ -219,3 +219,6 @@ export const QUESTS: QuestCfg[] = [
   { id: 'q7', title: 'İşletmeni bir adım geliştir', counter: 'upgraded', target: 1, exp: 80, cash: 200_00 },
   { id: 'q8', title: 'İkinci işletmeni aç', counter: 'businesses', target: 2, exp: 200, cash: 500_00 },
 ];
+
+/* ---------- Şirket logoları: sıra kayıtlarda saklanır, yalnız sona ekleme yapılır ---------- */
+export const LOGOS = ['Büyüme Kalkanı', 'Zümrüt Dağ', 'Kırmızı Elmas', 'Mavi Kule', 'Global Ticaret', 'Bronz Güneş', 'Mor Kristal', 'Defne Büyüme', 'Gümüş Kartal', 'Altın Aslan', 'Turuncu Küpler', 'Mavi Ok', 'Bordo Şahin', 'Turkuaz Sanayi', 'Altın Taç', 'Mor Anka', 'Zümrüt Sonsuzluk', 'Bakır Pusula', 'Kırmızı Boğa', 'Yeşil Gökdelen'];
