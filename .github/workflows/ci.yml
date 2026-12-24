@@ -91,13 +91,15 @@ jobs:
         run: |
           npm run build:demo -w client
           touch client/dist-demo/.nojekyll
+          npm run build -w server && VITE_API_URL= npm run build -w client && npm run build -w admin
+          tools/cpanel.sh cikti/PatronlarSavasi-cpanel.zip
           (cd client/dist-demo && zip -qr ../../cikti/PatronlarSavasi-web.zip . -x .nojekyll)
       - uses: actions/upload-artifact@v4
         with: { name: apk-ve-aab, path: cikti/ }
       - name: Sürüm sayfasına ekle
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          printf '%s\n\nAPK: telefona doğrudan kurulur, yeni sürüm eskisinin üzerine yüklenir.\nAAB (%s): Play Console içindir.\nWeb: zip içindekileri hostingde public_html klasörüne çıkar.\n' "$MODE" "$S" > not.md
+          printf '%s\n\nAPK: telefona doğrudan kurulur, yeni sürüm eskisinin üzerine yüklenir.\nAAB (%s): Play Console içindir.\nWeb: zip içindekileri hostingde public_html klasörüne çıkar.\ncPanel: sunuculu oyun ve yönetim paneli, docs/CPANEL.md.\n' "$MODE" "$S" > not.md
           gh release create "v$V" cikti/* --target "$GITHUB_SHA" --title "Patronlar Savaşı $V" --notes-file not.md
       - name: GitHub Pages dalını güncelle
         working-directory: client/dist-demo

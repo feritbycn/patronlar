@@ -36,8 +36,8 @@ CREATE TABLE admin_audit (
 );
 CREATE INDEX admin_audit_at_idx ON admin_audit(at DESC);
 CREATE INDEX admin_audit_target_idx ON admin_audit(target_id, at DESC);
-CREATE TRIGGER admin_audit_ro BEFORE UPDATE OR DELETE ON admin_audit FOR EACH ROW EXECUTE FUNCTION forbid_change();
-CREATE TRIGGER admin_audit_nt BEFORE TRUNCATE ON admin_audit FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE TRIGGER admin_audit_ro BEFORE UPDATE OR DELETE ON admin_audit FOR EACH ROW EXECUTE PROCEDURE forbid_change();
+CREATE TRIGGER admin_audit_nt BEFORE TRUNCATE ON admin_audit FOR EACH STATEMENT EXECUTE PROCEDURE forbid_change();
 
 CREATE TABLE sanction (
   id UUID PRIMARY KEY, player_id UUID NOT NULL REFERENCES player(id),

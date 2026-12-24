@@ -129,8 +129,8 @@ CREATE TABLE ledger_entry (
 CREATE INDEX ledger_entry_account_idx ON ledger_entry(account);
 -- Defter yalnız eklenir.
 CREATE FUNCTION forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'ledger is append-only'; END $$;
-CREATE TRIGGER ledger_tx_ro BEFORE UPDATE OR DELETE ON ledger_tx FOR EACH ROW EXECUTE FUNCTION forbid_change();
-CREATE TRIGGER ledger_entry_ro BEFORE UPDATE OR DELETE ON ledger_entry FOR EACH ROW EXECUTE FUNCTION forbid_change();
+CREATE TRIGGER ledger_tx_ro BEFORE UPDATE OR DELETE ON ledger_tx FOR EACH ROW EXECUTE PROCEDURE forbid_change();
+CREATE TRIGGER ledger_entry_ro BEFORE UPDATE OR DELETE ON ledger_entry FOR EACH ROW EXECUTE PROCEDURE forbid_change();
 
 CREATE TABLE business_day (
   business_id UUID NOT NULL REFERENCES business(id),

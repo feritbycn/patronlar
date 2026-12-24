@@ -1,5 +1,9 @@
 # Sürüm notları
 
+## 0.3.0
+- cPanel (Setup Node.js App + PostgreSQL) kurulum paketi; Node 20 ve PostgreSQL 10+ desteği
+- İstek sınırı uydurma adres başlığıyla aşılamaz
+
 ## 0.2.1
 - Yönetim paneli GitHub Codespaces'te tek komutla denenebilir (`./panel.sh`)
 

@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import type pg from 'pg';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { GameError } from '@ps/game';
@@ -93,6 +94,7 @@ export class AdminAuth {
     if (!u.rowCount) throw new GameError('BAD_CODE', 401);
     await this.pool.query('DELETE FROM admin_session WHERE token_hash=$1', [a.token_hash]);
     await this.open(rep, a.id, 'full');
+    if (process.env.FIRST_ADMIN_FILE) rmSync(process.env.FIRST_ADMIN_FILE, { force: true });
     return { ok: true };
   }
   async logout(r: FastifyRequest, rep: FastifyReply) { const t = this.token(r); if (t) await this.pool.query('DELETE FROM admin_session WHERE token_hash=$1', [hashToken(t)]); this.cookie(rep, '', 0); return { ok: true }; }

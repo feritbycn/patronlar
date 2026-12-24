@@ -12,7 +12,7 @@ import { Live } from './live.ts';
 import { Abuse } from './admin/risk.ts';
 import { adminRoutes } from './admin/routes.ts';
 
-export interface AppOpts { pool: pg.Pool; origins?: string[]; now?: () => number; logger?: boolean; rateMax?: number; authRateMax?: number; trustProxy?: boolean; version?: string;
+export interface AppOpts { pool: pg.Pool; origins?: string[]; now?: () => number; logger?: boolean; rateMax?: number; authRateMax?: number; trustProxy?: number; version?: string;
   /** Yönetim paneli yalnız ADMIN_SECRET tanımlıysa açılır. */
   admin?: { secret: string; secure: boolean; backupDir?: string; databaseUrl?: string; origins?: string[] } }
 
@@ -24,12 +24,15 @@ export async function buildApp(o: AppOpts) {
   const times: number[] = [], who = new WeakMap<FastifyRequest, string>();
   const app = Fastify({
     bodyLimit: 16 * 1024,
-    trustProxy: o.trustProxy ?? false,
+    // Vekil sayısı: yalnız en yakın vekilin eklediği adrese güvenilir, oyuncunun uydurduğu başlığa değil.
+    trustProxy: o.trustProxy ? (_adres: string, sira: number) => sira < o.trustProxy! : false,
     logger: o.logger ? { redact: ['req.headers.authorization', 'req.headers.cookie'] } : false,
   });
   await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], imgSrc: ["'self'", 'data:'], styleSrc: ["'self'", "'unsafe-inline'"], connectSrc: ["'self'"], upgradeInsecureRequests: null } } });
   await app.register(cors, { origin: o.origins ?? [], methods: ['GET', 'POST'], allowedHeaders: ['authorization', 'content-type', 'idempotency-key', 'x-app-version'] });
-  await app.register(rateLimit, { max: o.rateMax ?? 240, timeWindow: 60_000, errorResponseBuilder: () => Object.assign(new GameError('RATE_LIMITED', 429), { statusCode: 429 }) });
+  await app.register(rateLimit, { max: o.rateMax ?? 240, timeWindow: 60_000,
+    // Soketle bağlanan hostinglerde adres boş gelebilir; o zaman oturuma göre say.
+    keyGenerator: (r) => r.ip ?? r.headers.authorization ?? 'yerel', errorResponseBuilder: () => Object.assign(new GameError('RATE_LIMITED', 429), { statusCode: 429 }) });
 
   app.setErrorHandler((e, req, rep) => {
     const pid = who.get(req);

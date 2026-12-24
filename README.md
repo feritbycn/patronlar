@@ -1,4 +1,4 @@
-# Patronlar Savaşı 0.2.1
+# Patronlar Savaşı 0.3.0
 
 Sürüm notları: [docs/SURUMLER.md](docs/SURUMLER.md). Şartnamenin 1–4. aşamalarının oynanabilir çekirdeği. Kapsam, sapmalar ve eksikler: [docs/DURUM.md](docs/DURUM.md).
 
@@ -43,6 +43,9 @@ Sunucusuz deneme sürümü tarayıcıda oynanır; ilerleme o tarayıcıda saklan
 
 - **GitHub Pages:** Settings > Pages > Source: "Deploy from a branch", Branch: `gh-pages`, klasör `/ (root)`, Save. Adres: https://feritbycn.github.io/patronlar/
 - **Hosting:** Releases sayfasındaki `PatronlarSavasi-web.zip` dosyasını `public_html` içine (veya bir alt klasöre) çıkar. PHP ya da veritabanı gerekmez.
+
+## cPanel
+Oyun ve yönetim paneli, Node.js ve PostgreSQL olan paylaşımlı hostingde de çalışır: [docs/CPANEL.md](docs/CPANEL.md).
 
 ## VPS
 Docker kurulu sunucuda alan adını VPS'e yönlendir, 80 ve 443 portlarını aç:

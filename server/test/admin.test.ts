@@ -70,6 +70,13 @@ test('Giriş: 2 aşama, kod tekrar kullanılamaz, kilitlenme, oturum süresi', a
   const dump = JSON.stringify((await pool.query('SELECT * FROM admin_user')).rows); assert.ok(!dump.includes(O.secret), 'doğrulama anahtarı şifreli saklanır');
 });
 
+test('Vekil arkasında istek sınırı uydurma adresle aşılamaz', async () => {
+  const x = await buildApp({ pool, trustProxy: 1, authRateMax: 3 }), st: number[] = [];
+  for (let i = 0; i < 5; i++) st.push((await x.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'yokyok', password: 'parola-12345' }, headers: { 'x-forwarded-for': `10.0.0.${i}, 203.0.113.7` } })).statusCode);
+  assert.deepEqual(st, [401, 401, 401, 429, 429]);
+  await x.app.close();
+});
+
 test('İstek güvenliği: çerezsiz, başlıksız ve başka kaynaktan istek reddedilir; oyuncu jetonu işe yaramaz', async () => {
   const p = await player();
   assert.equal((await http('GET', '/admin/api/dashboard', p.h)).status, 401);

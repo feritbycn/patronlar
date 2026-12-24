@@ -218,7 +218,7 @@ export async function adminRoutes(app: FastifyInstance, o: AdminOpts) {
     const act = await rows("SELECT to_char(day,'YYYY-MM-DD') d, count(*) n FROM player_day WHERE day>=$1 GROUP BY 1", [d30]), reg = await rows("SELECT to_char(to_timestamp(created_at/1000.0) AT TIME ZONE 'UTC','YYYY-MM-DD') d, count(*) n FROM player WHERE created_at>=$1 GROUP BY 1", [day0 - 29 * DAY]);
     const fin = await rows("SELECT to_char(day,'YYYY-MM-DD') d, sum(revenue) r, sum(profit-extra) p FROM business_day WHERE day>=$1 GROUP BY 1", [d30]);
     const [sus] = await rows("SELECT count(*) n FROM (SELECT player_id FROM risk_event WHERE status<>'temiz' AND at>$1 GROUP BY 1 HAVING sum(score)>=30) z", [t - 30 * DAY]);
-    const levels = await rows('SELECT width_bucket(level,ARRAY[1,5,10,15,20,30,40]) b, count(*) n FROM player WHERE level IS NOT NULL GROUP BY 1'), sectors = await rows('SELECT sector, count(*) n FROM business GROUP BY 1 ORDER BY 2 DESC');
+    const levels = await rows('SELECT width_bucket(level::int,ARRAY[1,5,10,15,20,30,40]) b, count(*) n FROM player WHERE level IS NOT NULL GROUP BY 1'), sectors = await rows('SELECT sector, count(*) n FROM business GROUP BY 1 ORDER BY 2 DESC');
     const rich = await rows('SELECT id, company, logo, level, net_worth v FROM player ORDER BY net_worth DESC NULLS LAST LIMIT 5'), active = await rows('SELECT id, company, logo, level, play_ms v FROM player ORDER BY play_ms DESC LIMIT 5');
     const [err] = await rows('SELECT count(*) n FROM server_error WHERE at>$1', [t - DAY]);
     const days = (n: number) => Array.from({ length: n }, (_, i) => dayOf(t - (n - 1 - i) * DAY)), pick = (rs: Record<string, unknown>[], k: string, n: number) => days(n).map((d) => Number(rs.find((x) => x.d === d)?.[k] ?? 0));
