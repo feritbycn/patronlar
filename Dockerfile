@@ -1,4 +1,5 @@
-FROM node:22-alpine AS build
+# alpine3.22: PostgreSQL 16 istemcisini içerir; veritabanı imajıyla aynı ana sürüm olmalı
+FROM node:22-alpine3.22 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY game/package.json game/
@@ -9,7 +10,7 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine
+FROM node:22-alpine3.22
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000
 COPY package.json package-lock.json ./
